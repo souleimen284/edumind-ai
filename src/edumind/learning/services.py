@@ -1,0 +1,221 @@
+"""Quiz generation, grading, progress, and recommendation services."""
+
+import json
+import re
+from datetime import datetime
+from uuid import uuid4
+
+from sqlalchemy import select
+
+from edumind.rag.context_builder import build_context
+from edumind.rag.providers import LLMProvider
+from edumind.retrieval.hybrid_retriever import HybridRetriever
+from edumind.retrieval.models import RetrievalResult
+
+from .models import Quiz, QuizQuestion, Student, StudentAnswer, TopicProgress
+from .schemas import AnswerEvaluation, GeneratedQuiz, QuizGenerateRequest
+
+
+def _parse_json(raw: str) -> dict:
+    return json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I))
+
+
+class QuizService:
+    def __init__(self, session_factory, retriever: HybridRetriever, llm: LLMProvider):
+        self.session_factory = session_factory
+        self.retriever = retriever
+        self.llm = llm
+
+    def _ensure_student(self, session, student_id: str) -> None:
+        if session.get(Student, student_id) is None:
+            session.add(Student(id=student_id))
+
+    def generate(self, request: QuizGenerateRequest) -> dict:
+        query = request.topic or f"key concepts in {request.course_id}"
+        results = self.retriever.retrieve(query, request.course_id, max(request.question_count * 2, 5))
+        if not results:
+            raise ValueError("The course does not contain enough material to generate a quiz")
+        context = build_context(results)
+        prompt = (
+            f"Generate exactly {request.question_count} unique grounded questions as JSON. "
+            f"Difficulty={request.difficulty}; types={request.question_types}; topic={request.topic or 'course concepts'}.\n"
+            "Return {\"title\": string, \"questions\": [question objects]}. Each object must contain "
+            "question_text, question_type, topic, difficulty, options, expected_answer, explanation, "
+            "correct_option, source_filename, source_page. Use only the context and cite its page.\n"
+            f"Context:\n{context}"
+        )
+        try:
+            quiz_data = GeneratedQuiz.model_validate(_parse_json(self.llm.generate(prompt)))
+        except Exception as error:
+            raise RuntimeError("LLM returned an invalid quiz") from error
+        if len(quiz_data.questions) != request.question_count:
+            raise ValueError("LLM returned an unexpected number of questions")
+        normalized = [question.question_text.strip().lower() for question in quiz_data.questions]
+        if len(set(normalized)) != len(normalized):
+            raise ValueError("Generated quiz contains duplicate questions")
+        with self.session_factory.begin() as session:
+            self._ensure_student(session, request.student_id)
+            quiz = Quiz(
+                id=str(uuid4()), student_id=request.student_id, course_id=request.course_id,
+                title=quiz_data.title, topic=request.topic, difficulty=request.difficulty,
+                question_count=len(quiz_data.questions),
+            )
+            for question in quiz_data.questions:
+                quiz.questions.append(QuizQuestion(
+                    id=str(uuid4()), question_text=question.question_text,
+                    question_type=question.question_type, topic=question.topic,
+                    difficulty=question.difficulty, options_json=json.dumps(question.options),
+                    expected_answer=question.expected_answer, explanation=question.explanation,
+                    correct_option=question.correct_option, source_filename=question.source_filename,
+                    source_page=question.source_page,
+                ))
+            session.add(quiz)
+        return self.public_quiz(quiz)
+
+    @staticmethod
+    def public_quiz(quiz: Quiz) -> dict:
+        return {
+            "id": quiz.id, "title": quiz.title, "course_id": quiz.course_id,
+            "topic": quiz.topic, "difficulty": quiz.difficulty, "status": quiz.status,
+            "questions": [
+                {"id": q.id, "question_text": q.question_text, "question_type": q.question_type,
+                 "topic": q.topic, "difficulty": q.difficulty,
+                 "options": json.loads(q.options_json or "[]"),
+                 "source_filename": q.source_filename, "source_page": q.source_page}
+                for q in quiz.questions
+            ],
+        }
+
+    def get(self, quiz_id: str, student_id: str) -> dict:
+        with self.session_factory() as session:
+            quiz = session.get(Quiz, quiz_id)
+            if quiz is None or quiz.student_id != student_id:
+                raise LookupError("Quiz not found")
+            return self.public_quiz(quiz)
+
+    def submit(self, quiz_id: str, student_id: str, answers: dict[str, str]) -> dict:
+        with self.session_factory.begin() as session:
+            quiz = session.get(Quiz, quiz_id)
+            if quiz is None or quiz.student_id != student_id:
+                raise LookupError("Quiz not found")
+            if quiz.status == "completed":
+                raise ValueError("Quiz has already been submitted")
+            evaluations = []
+            for question in quiz.questions:
+                if question.id not in answers:
+                    raise ValueError(f"Missing answer for question {question.id}")
+                submitted = answers[question.id].strip()
+                if question.question_type == "mcq":
+                    correct = submitted == question.correct_option
+                    evaluation = {
+                        "score": 10.0 if correct else 0.0, "max_score": 10.0,
+                        "is_correct": correct,
+                        "feedback": question.explanation if correct else f"Correct option: {question.correct_option}",
+                        "missing_concepts": [] if correct else [question.topic],
+                        "topic": question.topic,
+                    }
+                elif question.question_type == "true_false":
+                    correct = submitted.lower() == question.expected_answer.lower()
+                    evaluation = {
+                        "score": 10.0 if correct else 0.0, "max_score": 10.0,
+                        "is_correct": correct, "feedback": question.explanation,
+                        "missing_concepts": [] if correct else [question.topic], "topic": question.topic,
+                    }
+                else:
+                    prompt = (
+                        "Evaluate the student's answer against the expected answer using a 0-10 rubric. "
+                        "Return JSON with score,max_score,is_correct,feedback,missing_concepts,topic. "
+                        f"Question: {question.question_text}\nExpected answer: {question.expected_answer}\n"
+                        f"Student answer: {submitted}\nTopic: {question.topic}"
+                    )
+                    try:
+                        evaluation = AnswerEvaluation.model_validate(_parse_json(self.llm.generate(prompt))).model_dump()
+                    except Exception as error:
+                        raise RuntimeError("LLM returned an invalid answer evaluation") from error
+                session.add(StudentAnswer(
+                    id=str(uuid4()), quiz_question_id=question.id, student_id=student_id,
+                    submitted_answer=submitted, score=evaluation["score"], max_score=evaluation["max_score"],
+                    feedback=evaluation["feedback"], missing_concepts=json.dumps(evaluation["missing_concepts"]),
+                    is_correct=evaluation["is_correct"],
+                ))
+                evaluations.append({"question_id": question.id, **evaluation})
+            quiz.status = "completed"
+            quiz.completed_at = datetime.utcnow()
+            self._update_progress(session, student_id, quiz.course_id, evaluations)
+            total = sum(item["score"] for item in evaluations)
+            maximum = sum(item["max_score"] for item in evaluations)
+            return {"quiz_id": quiz.id, "total_score": total, "max_score": maximum,
+                    "percentage": total / maximum * 100 if maximum else 0,
+                    "correct_answers": sum(item["is_correct"] for item in evaluations),
+                    "incorrect_answers": sum(not item["is_correct"] for item in evaluations),
+                    "evaluations": evaluations}
+
+    @staticmethod
+    def _update_progress(session, student_id, course_id, evaluations):
+        grouped = {}
+        for item in evaluations:
+            grouped.setdefault(item["topic"], [0, 0, 0])
+            grouped[item["topic"]][0] += item["score"]
+            grouped[item["topic"]][1] += item["max_score"]
+            grouped[item["topic"]][2] += 1
+        for topic, (earned, possible, attempts) in grouped.items():
+            progress = session.scalar(select(TopicProgress).where(
+                TopicProgress.student_id == student_id, TopicProgress.course_id == course_id,
+                TopicProgress.topic == topic,
+            ))
+            if progress is None:
+                progress = TopicProgress(student_id=student_id, course_id=course_id, topic=topic)
+                session.add(progress)
+            progress.attempts = (progress.attempts or 0) + attempts
+            progress.total_earned_points = (progress.total_earned_points or 0) + earned
+            progress.total_possible_points = (progress.total_possible_points or 0) + possible
+            progress.average_score = progress.total_earned_points / progress.total_possible_points * 100
+            progress.mastery_level = (
+                "weak" if progress.average_score <= 40 else
+                "needs_practice" if progress.average_score <= 60 else
+                "developing" if progress.average_score <= 80 else "strong"
+            )
+            progress.updated_at = datetime.utcnow()
+
+    def progress(self, student_id: str, course_id: str | None = None) -> list[dict]:
+        with self.session_factory() as session:
+            statement = select(TopicProgress).where(TopicProgress.student_id == student_id)
+            if course_id:
+                statement = statement.where(TopicProgress.course_id == course_id)
+            return [{"course_id": item.course_id, "topic": item.topic, "attempts": item.attempts,
+                     "average_score": item.average_score, "mastery_level": item.mastery_level}
+                    for item in session.scalars(statement)]
+
+    def results(self, quiz_id: str, student_id: str) -> dict:
+        with self.session_factory() as session:
+            quiz = session.get(Quiz, quiz_id)
+            if quiz is None or quiz.student_id != student_id:
+                raise LookupError("Quiz not found")
+            if quiz.status != "completed":
+                raise ValueError("Quiz has not been submitted")
+            answers = session.scalars(
+                select(StudentAnswer).join(QuizQuestion).where(
+                    QuizQuestion.quiz_id == quiz_id, StudentAnswer.student_id == student_id
+                )
+            )
+            items = [{
+                "question_id": answer.quiz_question_id, "score": answer.score,
+                "max_score": answer.max_score, "is_correct": answer.is_correct,
+                "feedback": answer.feedback,
+                "missing_concepts": json.loads(answer.missing_concepts),
+            } for answer in answers]
+            maximum = sum(item["max_score"] for item in items)
+            earned = sum(item["score"] for item in items)
+            return {"quiz_id": quiz_id, "total_score": earned, "max_score": maximum,
+                    "percentage": earned / maximum * 100 if maximum else 0,
+                    "evaluations": items}
+
+    def list_quizzes(self, student_id: str) -> list[dict]:
+        with self.session_factory() as session:
+            quizzes = session.scalars(
+                select(Quiz).where(Quiz.student_id == student_id).order_by(Quiz.created_at.desc())
+            )
+            return [{
+                "id": quiz.id, "course_id": quiz.course_id, "title": quiz.title,
+                "status": quiz.status, "created_at": quiz.created_at.isoformat(),
+            } for quiz in quizzes]

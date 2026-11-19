@@ -1,0 +1,61 @@
+"""FastAPI application factory."""
+
+from pathlib import Path
+
+from fastapi import FastAPI
+
+from edumind.config import Settings
+from edumind.graph.tutor_graph import TutorGraph
+from edumind.rag.providers import create_llm_provider
+from edumind.retrieval.bm25_retriever import BM25Retriever
+from edumind.retrieval.dense_retriever import DenseRetriever
+from edumind.retrieval.hybrid_retriever import HybridRetriever
+from edumind.ingestion.embeddings import SentenceTransformerEmbeddings
+from edumind.ingestion.vector_store import ChromaKnowledgeBase
+
+from .conversations import create_router
+from .quizzes import create_quiz_router
+from edumind.conversation.service import ConversationService
+from edumind.learning.db import create_session_factory
+from edumind.learning.services import QuizService
+
+
+def create_app(
+    settings: Settings | None = None,
+    tutor: TutorGraph | None = None,
+) -> FastAPI:
+    settings = settings or Settings.from_environment()
+    if tutor is None:
+        embeddings = SentenceTransformerEmbeddings(settings.embedding_model)
+        store = ChromaKnowledgeBase(settings.chroma_persist_directory, embeddings)
+        retriever = HybridRetriever(
+            DenseRetriever(store),
+            BM25Retriever(store),
+            settings.rrf_constant,
+        )
+        tutor = TutorGraph(
+            retriever,
+            create_llm_provider(settings.llm_provider, settings.llm_model),
+            Path(settings.chroma_persist_directory) / "conversations.sqlite",
+            settings.default_top_k,
+        )
+    app = FastAPI(title="EduMind AI Conversational Tutor")
+    app.include_router(create_router(ConversationService(tutor)))
+    if tutor is not None:
+        retriever = tutor.retriever
+        llm = tutor.llm
+    else:
+        embeddings = SentenceTransformerEmbeddings(settings.embedding_model)
+        store = ChromaKnowledgeBase(settings.chroma_persist_directory, embeddings)
+        retriever = HybridRetriever(
+            DenseRetriever(store), BM25Retriever(store), settings.rrf_constant
+        )
+        llm = create_llm_provider(settings.llm_provider, settings.llm_model)
+    if settings is not None:
+        learning_service = QuizService(
+            create_session_factory(settings.quiz_database_path),
+            retriever,
+            llm,
+        )
+        app.include_router(create_quiz_router(learning_service))
+    return app

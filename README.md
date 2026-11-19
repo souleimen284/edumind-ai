@@ -1,0 +1,168 @@
+# EduMind AI — Milestones 1, 2, 3, and 4
+
+Milestone 1 provides a local, persistent searchable knowledge base for university course PDFs. It extracts page text with PyMuPDF, cleans it conservatively, splits it into token-aware LangChain documents, embeds chunks locally with `sentence-transformers/all-MiniLM-L6-v2`, and stores them in ChromaDB.
+
+## Milestone 1 architecture
+
+`PDFLoader` -> `clean_text` -> `DocumentChunker` -> `SentenceTransformerEmbeddings` -> `ChromaKnowledgeBase`
+
+Each chunk retains `course_id`, source filename, page number, and a per-page chunk index. Chroma collections are organized by course and persisted under `data/chroma_db` by default. A content-and-metadata fingerprint makes repeated ingestion of the same chunks a no-op.
+
+## Installation
+
+Python 3.11 or newer is required. The first embedding operation downloads the model from Hugging Face and then uses it locally; no API key or paid service is required.
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+pip install -e .
+```
+
+Copy `.env.example` to `.env` if you want to document local settings. Configuration is read from environment variables:
+
+`EDUMIND_EMBEDDING_MODEL`, `EDUMIND_CHUNK_SIZE`, `EDUMIND_CHUNK_OVERLAP`, `EDUMIND_CHROMA_DIR`, `EDUMIND_TOP_K`, `EDUMIND_RRF_CONSTANT`, `EDUMIND_LLM_PROVIDER`, `EDUMIND_LLM_MODEL`, `EDUMIND_RERANKER_ENABLED`, `EDUMIND_RERANKER_MODEL`, and `EDUMIND_SAMPLE_DATA_DIR`.
+
+## Milestone 2 architecture
+
+Milestone 2 adds:
+
+`Question -> Dense Chroma + BM25 -> Reciprocal Rank Fusion -> optional reranker -> context -> configurable LLM -> validated response`
+
+BM25 is rebuilt from the course chunks already stored in ChromaDB, so it does not maintain a second source of document content. RRF uses a configurable constant (60 by default) and stable chunk metadata/content keys for deduplication. The default LLM provider is Gemini through its REST API; set `GEMINI_API_KEY` locally and never commit it. The optional cross-encoder reranker downloads `cross-encoder/ms-marco-MiniLM-L-6-v2` and is not enabled by the default CLI.
+
+## Ingest, search, and ask
+
+From the project root:
+
+```powershell
+python -m edumind ingest math "data\sample_courses\math_bac technique_book.pdf"
+python -m edumind search math "How are derivatives calculated?" --top-k 5
+python -m edumind ask --course-id math --question "Explain derivatives" --top-k 5
+```
+
+The output includes the retrieved text, source filename, original PDF page number, and a cosine-distance-derived relevance score. Re-running the same ingest command does not add duplicate chunks. To rebuild a course:
+
+```powershell
+python -m edumind delete-course math
+```
+
+The same commands work through the installed `edumind` console script.
+
+The `ask` command returns JSON containing the generated answer, citations taken from retrieved chunks, and an `insufficient_context` flag. It requires `GEMINI_API_KEY`. Missing keys and provider failures are reported explicitly; no fake answer is generated.
+
+## Tests
+
+```powershell
+pip install pytest
+python -m pytest
+```
+
+The automated tests use temporary ChromaDB directories and deterministic fake embeddings, so they do not download the Sentence Transformers model. For a manual end-to-end test with the real model, run the ingest and search commands above.
+
+The manual integration flow is:
+
+1. Run `python -m edumind ingest <course-id> <pdf-path>` with an empty or temporary `EDUMIND_CHROMA_DIR`.
+2. Restart the Python process.
+3. Run `python -m edumind search <course-id> "<natural-language question>"`.
+4. Confirm that results contain the expected text, source filename, page number, and score.
+
+## Evaluation
+
+`edumind.evaluation.metrics` provides Recall@K and MRR helpers. The sample dataset in `edumind.evaluation.dataset` is a starter question set; questions must be labeled with stable chunk keys before metrics are meaningful. The project does not claim retrieval or answer accuracy from the starter set alone.
+
+## Milestone 3 conversational tutor
+
+Milestone 3 adds a single LangGraph state machine on top of the existing hybrid RAG:
+
+```text
+new message
+    |
+    v
+intent classification
+    |-- GENERAL ----------------------> general response
+    |
+    v
+question contextualization
+    |
+    v
+existing hybrid retrieval
+    |
+    v
+grounded answer + citations
+```
+
+The graph state uses LangChain message reducers, so each invocation supplies only the new student message while the SQLite checkpointer restores prior messages for the same `thread_id`. Conversation histories are isolated by UUID thread IDs and persist in `conversations.sqlite` beside the Chroma directory. This is short-term conversation memory, not long-term learning progress memory.
+
+Install the additional dependencies:
+
+```powershell
+pip install -r requirements.txt
+pip install -e .
+```
+
+Start the API:
+
+```powershell
+python -m edumind.api
+```
+
+The API requires the configured Gemini provider and `GEMINI_API_KEY` for tutor answers. Available endpoints:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/conversations `
+  -H "Content-Type: application/json" `
+  -d "{\"course_id\":\"math\"}"
+
+curl.exe -X POST http://127.0.0.1:8000/conversations/<conversation-id>/messages `
+  -H "Content-Type: application/json" `
+  -d "{\"course_id\":\"math\",\"message\":\"Explain derivatives\"}"
+
+curl.exe http://127.0.0.1:8000/conversations/<conversation-id>/history
+curl.exe -X DELETE http://127.0.0.1:8000/conversations/<conversation-id>
+```
+
+Send later messages with the same conversation ID and the graph will resolve follow-ups such as “Give me an example” using the persisted history. The API returns the answer, source page citations, and the `insufficient_context` flag.
+
+## Current limitations and future milestones
+
+## Milestone 4 learning features
+
+Milestone 4 adds SQLAlchemy/SQLite persistence for quizzes, quiz questions, student answers, and per-topic progress. This development version uses an explicit `student_id` in requests because no authentication system existed in earlier milestones. Every quiz read and submission checks ownership, and expected answers are never included in the student-facing quiz response.
+
+Generate a quiz from retrieved course content:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/quizzes/generate `
+  -H "Content-Type: application/json" `
+  -d "{\"student_id\":\"student-1\",\"course_id\":\"math\",\"topic\":\"derivatives\",\"difficulty\":\"easy\",\"question_count\":5,\"question_types\":[\"mcq\",\"true_false\"]}"
+```
+
+Retrieve a quiz:
+
+```powershell
+curl.exe "http://127.0.0.1:8000/quizzes/<quiz-id>?student_id=student-1"
+```
+
+Submit answers:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/quizzes/<quiz-id>/submit `
+  -H "Content-Type: application/json" `
+  -d "{\"student_id\":\"student-1\",\"answers\":{\"<question-id>\":\"Tangent slope\"}}"
+```
+
+View progress and recommendations:
+
+```powershell
+curl.exe http://127.0.0.1:8000/students/student-1/progress
+curl.exe http://127.0.0.1:8000/students/student-1/progress/math
+curl.exe http://127.0.0.1:8000/students/student-1/recommendations
+```
+
+MCQ and true/false grading is deterministic. Short answers use the configured LLM with a 0–10 rubric. Topic mastery is calculated from accumulated earned and possible points and stored uniquely per student/course/topic.
+
+The learning database defaults to `data/chroma_db/learning.sqlite` and can be changed with `EDUMIND_QUIZ_DATABASE`. `EDUMIND_PASSING_THRESHOLD` is configurable for future policy use.
+
+Milestone 4 does not include OCR for scanned PDFs, MCP integrations, calendar scheduling, authentication, frontend functionality, or long-term student memory. Because authentication is not yet present, do not expose this development API to untrusted users. Gemini requires an external API key and network access. Milestone 5 has not been started.
