@@ -20,6 +20,12 @@ class Settings:
     sample_data_directory: Path = Path("data/sample_courses")
     quiz_database_path: Path = Path("data/chroma_db/learning.sqlite")
     passing_threshold: float = 0.6
+    mastery_decay: float = 0.7
+    mastery_prior_questions: float = 2.0
+    mastery_min_questions: int = 3
+    flag_min_questions: int = 5
+    trend_threshold: float = 15.0
+    low_quiz_percentage: float = 50.0
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -46,5 +52,19 @@ class Settings:
             ),
             passing_threshold=float(
                 os.getenv("EDUMIND_PASSING_THRESHOLD", str(cls.passing_threshold))
+            ),
+            mastery_decay=float(os.getenv("EDUMIND_MASTERY_DECAY", str(cls.mastery_decay))),
+            mastery_prior_questions=float(
+                os.getenv("EDUMIND_MASTERY_PRIOR_QUESTIONS", str(cls.mastery_prior_questions))
+            ),
+            mastery_min_questions=int(
+                os.getenv("EDUMIND_MASTERY_MIN_QUESTIONS", str(cls.mastery_min_questions))
+            ),
+            flag_min_questions=int(
+                os.getenv("EDUMIND_FLAG_MIN_QUESTIONS", str(cls.flag_min_questions))
+            ),
+            trend_threshold=float(os.getenv("EDUMIND_TREND_THRESHOLD", str(cls.trend_threshold))),
+            low_quiz_percentage=float(
+                os.getenv("EDUMIND_LOW_QUIZ_PERCENTAGE", str(cls.low_quiz_percentage))
             ),
         )

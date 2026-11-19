@@ -1,0 +1,148 @@
+"""Student learning profile, derived from the answers already stored in SQLite.
+
+No extra tables: `student_answers` joined to `quiz_questions` and `quizzes` already
+holds every answer with its topic, score and quiz completion time. The profile is
+computed from that history on read, so there is a single source of truth.
+"""
+
+import json
+from datetime import datetime
+
+from sqlalchemy import select
+
+from .analytics import (
+    ATTENTION_STATUSES, NEEDS_PRACTICE, STATUS_PRIORITY, WEAK,
+    MasteryPolicy, QuizTopicResult, assess_topic, estimate_mastery,
+)
+from .models import Quiz, QuizQuestion, StudentAnswer
+from .topics import normalize_topic
+
+TopicKey = tuple[str, str]  # (course_id, normalized topic)
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+class ProfileService:
+    def __init__(self, session_factory, policy: MasteryPolicy | None = None) -> None:
+        self.session_factory = session_factory
+        self.policy = policy or MasteryPolicy()
+
+    def _rows(self, session, student_id: str, course_id: str | None):
+        statement = (
+            select(StudentAnswer, QuizQuestion, Quiz)
+            .join(QuizQuestion, StudentAnswer.quiz_question_id == QuizQuestion.id)
+            .join(Quiz, QuizQuestion.quiz_id == Quiz.id)
+            .where(
+                Quiz.student_id == student_id,
+                StudentAnswer.student_id == student_id,
+                Quiz.status == "completed",
+            )
+            .order_by(Quiz.completed_at, Quiz.created_at, Quiz.id)
+        )
+        if course_id:
+            statement = statement.where(Quiz.course_id == course_id)
+        return session.execute(statement).all()
+
+    def topic_results(
+        self, session, student_id: str, course_id: str | None = None
+    ) -> dict[TopicKey, list[QuizTopicResult]]:
+        """Per-topic, per-quiz results, each list ordered oldest to newest."""
+        grouped: dict[TopicKey, dict[str, dict]] = {}
+        for answer, question, quiz in self._rows(session, student_id, course_id):
+            topic = normalize_topic(question.topic)
+            bucket = grouped.setdefault((quiz.course_id, topic), {}).setdefault(
+                quiz.id,
+                {"completed_at": quiz.completed_at, "earned": 0.0, "possible": 0.0,
+                 "questions": 0, "wrong": 0, "concepts": []},
+            )
+            bucket["earned"] += answer.score
+            bucket["possible"] += answer.max_score
+            bucket["questions"] += 1
+            if not answer.is_correct:
+                bucket["wrong"] += 1
+                bucket["concepts"].extend(json.loads(answer.missing_concepts or "[]"))
+        return {
+            key: [
+                QuizTopicResult(
+                    quiz_id=quiz_id, completed_at=data["completed_at"], earned=data["earned"],
+                    possible=data["possible"], questions=data["questions"], wrong=data["wrong"],
+                    missing_concepts=tuple(data["concepts"]),
+                )
+                for quiz_id, data in quizzes.items()
+            ]
+            for key, quizzes in grouped.items()
+        }
+
+    def topic_summary(self, course_id: str, topic: str, results: list[QuizTopicResult]) -> dict:
+        mastery = estimate_mastery(results, self.policy)
+        assessment = assess_topic(results, topic, self.policy)
+        return {
+            "course_id": course_id,
+            "topic": topic,
+            "mastery_score": mastery.score,
+            "mastery_level": mastery.level,
+            "confidence": mastery.confidence,
+            "status": assessment.status,
+            "flags": list(assessment.flags),
+            "needs_attention": assessment.status in ATTENTION_STATUSES
+            or mastery.level in {WEAK, NEEDS_PRACTICE},
+            "questions_answered": mastery.questions,
+            "quizzes_taken": mastery.quizzes,
+            "explanation": mastery.explanation,
+            "history": [
+                {"quiz_id": item.quiz_id, "completed_at": _iso(item.completed_at),
+                 "percentage": round(item.percentage, 1), "questions": item.questions,
+                 "wrong": item.wrong}
+                for item in results
+            ],
+        }
+
+    def get_profile(self, student_id: str, course_id: str | None = None) -> dict:
+        with self.session_factory() as session:
+            rows = self._rows(session, student_id, course_id)
+            results = self.topic_results(session, student_id, course_id)
+
+        quizzes: dict[str, dict] = {}
+        correct = 0
+        for answer, _question, quiz in rows:
+            entry = quizzes.setdefault(quiz.id, {
+                "quiz_id": quiz.id, "course_id": quiz.course_id, "title": quiz.title,
+                "completed_at": _iso(quiz.completed_at), "earned": 0.0, "possible": 0.0,
+                "questions": 0,
+            })
+            entry["earned"] += answer.score
+            entry["possible"] += answer.max_score
+            entry["questions"] += 1
+            correct += bool(answer.is_correct)
+        quiz_history = [
+            {"quiz_id": q["quiz_id"], "course_id": q["course_id"], "title": q["title"],
+             "completed_at": q["completed_at"], "questions": q["questions"],
+             "percentage": round(q["earned"] / q["possible"] * 100, 1) if q["possible"] else 0.0}
+            for q in quizzes.values()
+        ]
+
+        topics = [self.topic_summary(course, topic, history) for (course, topic), history in results.items()]
+        topics.sort(key=lambda item: (STATUS_PRIORITY.index(item["status"]) if item["status"] in STATUS_PRIORITY else len(STATUS_PRIORITY),
+                                      item["mastery_score"]))
+        total_questions = len(rows)
+        return {
+            "student_id": student_id,
+            "course_id": course_id,
+            "totals": {
+                "quizzes_completed": len(quiz_history),
+                "questions_answered": total_questions,
+                "correct_answers": correct,
+                "overall_percentage": round(
+                    sum(q["earned"] for q in quizzes.values())
+                    / sum(q["possible"] for q in quizzes.values()) * 100, 1
+                ) if quizzes else 0.0,
+            },
+            "topics": topics,
+            "attention_topics": [
+                {"course_id": item["course_id"], "topic": item["topic"]}
+                for item in topics if item["needs_attention"]
+            ],
+            "quiz_history": quiz_history,
+        }

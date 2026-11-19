@@ -16,6 +16,7 @@ from edumind.ingestion.vector_store import ChromaKnowledgeBase
 from .conversations import create_router
 from .quizzes import create_quiz_router
 from edumind.conversation.service import ConversationService
+from edumind.learning.analytics import MasteryPolicy
 from edumind.learning.db import create_session_factory
 from edumind.learning.services import QuizService
 
@@ -57,6 +58,14 @@ def create_app(
             retriever,
             llm,
             passing_threshold=settings.passing_threshold,
+            mastery_policy=MasteryPolicy(
+                decay=settings.mastery_decay,
+                prior_questions=settings.mastery_prior_questions,
+                min_questions=settings.mastery_min_questions,
+                flag_min_questions=settings.flag_min_questions,
+                trend_threshold=settings.trend_threshold,
+                low_quiz_percentage=settings.low_quiz_percentage,
+            ),
         )
         app.include_router(create_quiz_router(learning_service))
     return app

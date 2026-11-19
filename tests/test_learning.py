@@ -55,7 +55,10 @@ def test_quiz_hides_answers_and_grades_deterministically(tmp_path):
     result = service.submit(quiz["id"], "student-1", {question_id: "Tangent slope"})
 
     assert result["percentage"] == 100
-    assert service.progress("student-1", "math")[0]["mastery_level"] == "strong"
+    # One correct answer is not enough evidence to call a topic "strong" (Milestone 5 rule).
+    progress = service.progress("student-1", "math")[0]
+    assert progress["mastery_level"] == "insufficient_data"
+    assert progress["average_score"] == 100
 
 
 def test_quiz_ownership_and_duplicate_submission_are_rejected(tmp_path):

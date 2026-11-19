@@ -12,7 +12,9 @@ from edumind.rag.providers import LLMProvider
 from edumind.retrieval.hybrid_retriever import HybridRetriever
 from edumind.retrieval.models import RetrievalResult
 
+from .analytics import MasteryPolicy, assess_topic, estimate_mastery
 from .models import Quiz, QuizQuestion, Student, StudentAnswer, TopicProgress
+from .profile import ProfileService
 from .schemas import GeneratedQuiz, QuizGenerateRequest, ShortAnswerGrade
 from .topics import normalize_text, normalize_topic, normalize_true_false
 
@@ -57,6 +59,7 @@ class QuizService:
         retriever: HybridRetriever,
         llm: LLMProvider,
         passing_threshold: float = 0.6,
+        mastery_policy: MasteryPolicy | None = None,
     ):
         if not 0 < passing_threshold <= 1:
             raise ValueError("passing_threshold must be in (0, 1]")
@@ -64,6 +67,8 @@ class QuizService:
         self.retriever = retriever
         self.llm = llm
         self.passing_threshold = passing_threshold
+        self.mastery_policy = mastery_policy or MasteryPolicy()
+        self.profiles = ProfileService(session_factory, self.mastery_policy)
 
     def _ensure_student(self, session, student_id: str) -> None:
         if session.get(Student, student_id) is None:
@@ -158,6 +163,7 @@ class QuizService:
                 evaluations.append({"question_id": question.id, **evaluation})
             quiz.status = "completed"
             quiz.completed_at = datetime.utcnow()
+            session.flush()  # make this quiz's answers visible to the history query below
             self._update_progress(session, student_id, quiz.course_id, evaluations)
             total = sum(item["score"] for item in evaluations)
             maximum = sum(item["max_score"] for item in evaluations)
@@ -201,8 +207,7 @@ class QuizService:
             "topic": question.topic,
         }
 
-    @staticmethod
-    def _update_progress(session, student_id, course_id, evaluations):
+    def _update_progress(self, session, student_id, course_id, evaluations):
         grouped = {}
         for item in evaluations:
             topic = normalize_topic(item["topic"])
@@ -222,21 +227,38 @@ class QuizService:
             progress.total_earned_points = (progress.total_earned_points or 0) + earned
             progress.total_possible_points = (progress.total_possible_points or 0) + possible
             progress.average_score = progress.total_earned_points / progress.total_possible_points * 100
-            progress.mastery_level = (
-                "weak" if progress.average_score <= 40 else
-                "needs_practice" if progress.average_score <= 60 else
-                "developing" if progress.average_score <= 80 else "strong"
-            )
             progress.updated_at = datetime.utcnow()
+        # `average_score` stays the plain cumulative percentage. `mastery_level` is a cache of
+        # the recency-weighted estimate (analytics.estimate_mastery); progress() recomputes it on read.
+        session.flush()
+        history = self.profiles.topic_results(session, student_id, course_id)
+        for progress in session.scalars(select(TopicProgress).where(
+            TopicProgress.student_id == student_id, TopicProgress.course_id == course_id,
+        )):
+            progress.mastery_level = estimate_mastery(
+                history.get((course_id, progress.topic), []), self.mastery_policy
+            ).level
 
     def progress(self, student_id: str, course_id: str | None = None) -> list[dict]:
         with self.session_factory() as session:
             statement = select(TopicProgress).where(TopicProgress.student_id == student_id)
             if course_id:
                 statement = statement.where(TopicProgress.course_id == course_id)
-            return [{"course_id": item.course_id, "topic": item.topic, "attempts": item.attempts,
-                     "average_score": item.average_score, "mastery_level": item.mastery_level}
-                    for item in session.scalars(statement)]
+            history = self.profiles.topic_results(session, student_id, course_id)
+            summaries = []
+            for item in session.scalars(statement):
+                results = history.get((item.course_id, item.topic), [])
+                mastery = estimate_mastery(results, self.mastery_policy)
+                summaries.append({
+                    "course_id": item.course_id, "topic": item.topic, "attempts": item.attempts,
+                    "average_score": item.average_score, "mastery_level": mastery.level,
+                    "mastery_score": mastery.score, "confidence": mastery.confidence,
+                    "status": assess_topic(results, item.topic, self.mastery_policy).status,
+                })
+            return summaries
+
+    def profile(self, student_id: str, course_id: str | None = None) -> dict:
+        return self.profiles.get_profile(student_id, course_id)
 
     def results(self, quiz_id: str, student_id: str) -> dict:
         with self.session_factory() as session:

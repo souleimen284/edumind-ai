@@ -44,6 +44,10 @@ def create_quiz_router(service) -> APIRouter:
     def list_quizzes(student_id: str):
         return service.list_quizzes(student_id)
 
+    @router.get("/students/{student_id}/profile")
+    def get_profile(student_id: str, course_id: str | None = None):
+        return service.profile(student_id, course_id)
+
     @router.get("/students/{student_id}/progress")
     def get_progress(student_id: str):
         return service.progress(student_id)
@@ -63,6 +67,13 @@ def create_quiz_router(service) -> APIRouter:
                     "course_id": item["course_id"],
                     "topic": item["topic"],
                     "recommendation": f"Review {item['topic']} and practice more questions.",
+                })
+            elif item["mastery_level"] == "insufficient_data":
+                recommendations.append({
+                    "priority": "low",
+                    "course_id": item["course_id"],
+                    "topic": item["topic"],
+                    "recommendation": f"Answer a few more questions on {item['topic']} so your level can be measured.",
                 })
             elif item["mastery_level"] == "developing":
                 recommendations.append({
