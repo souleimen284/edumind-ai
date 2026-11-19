@@ -90,6 +90,35 @@ class ProfileService:
         scores = [item.score for item in estimates if item.level != INSUFFICIENT_DATA]
         return sum(scores) / len(scores) if scores else None
 
+    def recent_mistakes(self, student_id: str, course_id: str | None = None, limit: int = 3) -> list[dict]:
+        """The student's most recent wrong answers, newest first, with the stored explanation."""
+        statement = (
+            select(StudentAnswer, QuizQuestion, Quiz)
+            .join(QuizQuestion, StudentAnswer.quiz_question_id == QuizQuestion.id)
+            .join(Quiz, QuizQuestion.quiz_id == Quiz.id)
+            .where(
+                Quiz.student_id == student_id,
+                StudentAnswer.student_id == student_id,
+                StudentAnswer.is_correct.is_(False),
+            )
+            .order_by(StudentAnswer.submitted_at.desc(), StudentAnswer.id)
+            .limit(max(limit, 0))
+        )
+        if course_id:
+            statement = statement.where(Quiz.course_id == course_id)
+        with self.session_factory() as session:
+            rows = session.execute(statement).all()
+        return [
+            {
+                "quiz_id": quiz.id, "topic": question.topic, "question_text": question.question_text,
+                "submitted_answer": answer.submitted_answer,
+                "correct_answer": question.correct_option or question.expected_answer,
+                "explanation": question.explanation, "feedback": answer.feedback,
+                "source_filename": question.source_filename, "source_page": question.source_page,
+            }
+            for answer, question, quiz in rows
+        ]
+
     def topic_summary(self, course_id: str, topic: str, results: list[QuizTopicResult]) -> dict:
         mastery = estimate_mastery(results, self.policy)
         assessment = assess_topic(results, topic, self.policy)

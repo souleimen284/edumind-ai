@@ -22,3 +22,6 @@ class TutorState(TypedDict, total=False):
     answer: str
     sources: list[dict[str, Any]]
     insufficient_context: bool
+    student_id: str
+    student_context: dict[str, Any]
+    adaptation: dict[str, Any]

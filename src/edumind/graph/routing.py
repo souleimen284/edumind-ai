@@ -3,12 +3,22 @@
 from .state import TutorState
 
 
+LEARNING_NODES = {
+    "GENERATE_QUIZ": "generate_quiz",
+    "GET_PROGRESS": "show_progress",
+    "GET_RECOMMENDATIONS": "recommend",
+    "EXPLAIN_WRONG_ANSWER": "explain_wrong_answer",
+}
+
+
 def route_after_intent(state: TutorState) -> str:
     if state["intent"] == "GENERAL":
         return "general"
-    if state["intent"] in {
-        "GENERATE_QUIZ", "GET_PROGRESS", "GET_RECOMMENDATIONS", "EXPLAIN_WRONG_ANSWER",
-    }:
+    if state["intent"] in LEARNING_NODES:
+        # Without a known student (or without the learning service) these requests keep the
+        # original behaviour: a pointer to the matching API endpoint.
+        if (state.get("student_context") or {}).get("available"):
+            return LEARNING_NODES[state["intent"]]
         return "learning_request"
     return "contextualize"
 

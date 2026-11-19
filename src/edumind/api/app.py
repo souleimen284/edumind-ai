@@ -67,5 +67,6 @@ def create_app(
                 low_quiz_percentage=settings.low_quiz_percentage,
             ),
         )
+        tutor.attach_learning(learning_service)
         app.include_router(create_quiz_router(learning_service))
     return app

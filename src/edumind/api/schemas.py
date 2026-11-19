@@ -15,6 +15,8 @@ class ConversationCreateResponse(BaseModel):
 class MessageRequest(BaseModel):
     course_id: str = Field(min_length=1)
     message: str = Field(min_length=1)
+    # Optional: with a student_id the tutor adapts to that student's learning profile.
+    student_id: str | None = None
 
 
 class TutorMessageResponse(BaseModel):
@@ -22,6 +24,8 @@ class TutorMessageResponse(BaseModel):
     answer: str
     sources: list[dict]
     insufficient_context: bool
+    # How the answer was adapted to the student (None when no student_id was given).
+    personalization: dict | None = None
 
 
 class HistoryResponse(BaseModel):

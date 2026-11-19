@@ -284,6 +284,9 @@ class QuizService:
     def profile(self, student_id: str, course_id: str | None = None) -> dict:
         return self.profiles.get_profile(student_id, course_id)
 
+    def recent_mistakes(self, student_id: str, course_id: str | None = None, limit: int = 3) -> list[dict]:
+        return self.profiles.recent_mistakes(student_id, course_id, limit)
+
     def recommendations(self, student_id: str, course_id: str | None = None, limit: int = 10) -> list[dict]:
         return self.recommender.recommend(student_id, course_id, limit)
 

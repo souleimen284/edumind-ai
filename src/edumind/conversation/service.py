@@ -14,8 +14,10 @@ class ConversationService:
             raise ValueError("course_id must not be empty")
         return str(uuid4())
 
-    def send(self, conversation_id: str, course_id: str, message: str) -> dict:
-        return self.tutor.invoke(message, course_id, conversation_id)
+    def send(
+        self, conversation_id: str, course_id: str, message: str, student_id: str | None = None
+    ) -> dict:
+        return self.tutor.invoke(message, course_id, conversation_id, student_id)
 
     def history(self, conversation_id: str) -> list[dict[str, str]]:
         return self.tutor.history(conversation_id)

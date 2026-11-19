@@ -39,7 +39,11 @@ class TutorNodes:
 
     def classify_intent(self, state: TutorState) -> TutorState:
         question = self._question(state)
-        return {"current_question": question, "intent": self.contextualizer.classify(state["messages"], question)}
+        return {
+            "current_question": question,
+            "intent": self.contextualizer.classify(state["messages"], question),
+            "adaptation": {},  # reset every turn: checkpoints would otherwise carry the last one over
+        }
 
     def contextualize(self, state: TutorState) -> TutorState:
         question = state["current_question"]
@@ -69,7 +73,10 @@ class TutorNodes:
         try:
             payload = _json(
                 self.llm.generate(
-                    tutor_prompt(state["intent"], state["standalone_question"], context)
+                    tutor_prompt(
+                        state["intent"], state["standalone_question"], context,
+                        (state.get("adaptation") or {}).get("instructions"),
+                    )
                 )
             )
             answer = str(payload["answer"])

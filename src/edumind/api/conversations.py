@@ -27,7 +27,9 @@ def create_router(service) -> APIRouter:
     @router.post("/{conversation_id}/messages", response_model=TutorMessageResponse)
     def send_message(conversation_id: str, request: MessageRequest):
         try:
-            state = service.send(conversation_id, request.course_id, request.message)
+            state = service.send(
+                conversation_id, request.course_id, request.message, request.student_id
+            )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         return TutorMessageResponse(
@@ -35,6 +37,9 @@ def create_router(service) -> APIRouter:
             answer=state.get("answer", ""),
             sources=state.get("sources", []),
             insufficient_context=bool(state.get("insufficient_context", False)),
+            personalization=(
+                state["adaptation"] if (state.get("adaptation") or {}).get("personalized") else None
+            ),
         )
 
     @router.get("/{conversation_id}/history", response_model=HistoryResponse)
