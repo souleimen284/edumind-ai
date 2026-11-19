@@ -1,0 +1,100 @@
+[
+  {
+    "priority": "high",
+    "type": "review_and_practice",
+    "course_id": "math",
+    "topic": "derivatives",
+    "recommendation": "Revisit the fundamentals of derivatives: every quiz so far was below 50%. Read the course pages below, then take an easy targeted quiz.",
+    "reason": "Mastery 20% (weak, high confidence) from 3 quiz(zes) and 12 answer(s); latest 0% vs 25% earlier; flags: consistently_low, regressing, repeated_mistakes.",
+    "evidence": {
+      "mastery_score": 20.4,
+      "mastery_level": "weak",
+      "status": "consistently_low",
+      "flags": [
+        "consistently_low",
+        "regressing",
+        "repeated_mistakes"
+      ],
+      "confidence": "high",
+      "questions_answered": 12,
+      "quizzes_taken": 3,
+      "missed_concepts": []
+    },
+    "suggested_difficulty": "easy",
+    "actions": [
+      {
+        "type": "review_topic",
+        "topic": "derivatives"
+      },
+      {
+        "type": "generate_quiz",
+        "endpoint": "POST /quizzes/generate",
+        "request": {
+          "student_id": "amina",
+          "course_id": "math",
+          "topic": "derivatives",
+          "question_count": 5,
+          "question_types": [
+            "mcq",
+            "true_false"
+          ]
+        }
+      }
+    ],
+    "sources": [
+      {
+        "filename": "math_bac technique_book.pdf",
+        "page_number": 112,
+        "relevant_excerpt": "(demo excerpt) Course material about derivatives: definitions, rules and worked examples."
+      }
+    ]
+  },
+  {
+    "priority": "low",
+    "type": "quick_review",
+    "course_id": "math",
+    "topic": "integrals",
+    "recommendation": "You made one mistake in integrals so far. A quick review of that point is enough.",
+    "reason": "Mastery 71% (developing, medium confidence) from 1 quiz(zes) and 5 answer(s); flags: single_mistake.",
+    "evidence": {
+      "mastery_score": 71.4,
+      "mastery_level": "developing",
+      "status": "single_mistake",
+      "flags": [
+        "single_mistake"
+      ],
+      "confidence": "medium",
+      "questions_answered": 5,
+      "quizzes_taken": 1,
+      "missed_concepts": []
+    },
+    "suggested_difficulty": "medium",
+    "actions": [
+      {
+        "type": "review_topic",
+        "topic": "integrals"
+      },
+      {
+        "type": "generate_quiz",
+        "endpoint": "POST /quizzes/generate",
+        "request": {
+          "student_id": "amina",
+          "course_id": "math",
+          "topic": "integrals",
+          "question_count": 3,
+          "question_types": [
+            "mcq",
+            "true_false"
+          ]
+        }
+      }
+    ],
+    "sources": [
+      {
+        "filename": "math_bac technique_book.pdf",
+        "page_number": 177,
+        "relevant_excerpt": "(demo excerpt) Course material about integrals: definitions, rules and worked examples."
+      }
+    ]
+  }
+]

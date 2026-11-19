@@ -1,4 +1,4 @@
-# EduMind AI — Milestones 1, 2, 3, and 4
+# EduMind AI — Milestones 1 to 5
 
 Milestone 1 provides a local, persistent searchable knowledge base for university course PDFs. It extracts page text with PyMuPDF, cleans it conservatively, splits it into token-aware LangChain documents, embeds chunks locally with `sentence-transformers/all-MiniLM-L6-v2`, and stores them in ChromaDB.
 
@@ -165,4 +165,33 @@ MCQ and true/false grading is deterministic. Short answers use the configured LL
 
 The learning database defaults to `data/chroma_db/learning.sqlite` and can be changed with `EDUMIND_QUIZ_DATABASE`. `EDUMIND_PASSING_THRESHOLD` is configurable for future policy use.
 
-Milestone 4 does not include OCR for scanned PDFs, MCP integrations, calendar scheduling, authentication, frontend functionality, or long-term student memory. Because authentication is not yet present, do not expose this development API to untrusted users. Gemini requires an external API key and network access. Milestone 5 has not been started.
+Milestone 4 does not include OCR for scanned PDFs, MCP integrations, calendar scheduling, authentication, frontend functionality, or long-term student memory. Because authentication is not yet present, do not expose this development API to untrusted users. Gemini requires an external API key and network access. Milestone 5 (below) builds on these learning features.
+
+## Milestone 5 adaptive learning engine
+
+EduMind now tracks each student's learning journey and adapts to it. Everything is derived from the quiz answers already stored in SQLite (no schema changes):
+
+- **Learning profile** per student: topic mastery, quiz history over time, weaknesses, missed concepts.
+- **Mastery**: a transparent recency-weighted score (recent quizzes count more, a 50% prior keeps tiny samples from looking extreme). Under 3 answers a topic is `insufficient_data`.
+- **Weakness detection**: `consistently_low`, `regressing`, `improving`, `repeated_mistakes`, `isolated_mistakes`, `single_mistake`. Trends need at least 2 quizzes and 5 answers, so one or two answers never make a student "consistently weak".
+- **Adaptive difficulty**: quizzes follow mastery (weak/new: easy, developing: medium, strong: hard) unless `difficulty` is given explicitly.
+- **Recommendations** grounded in the student's results, with the evidence, a ready-made targeted-quiz request, and course pages from hybrid RAG.
+- **LangGraph tutor**: pass an optional `student_id` and the tutor adapts its explanation style (foundational / standard / advanced) and answers "How am I doing?", "What should I review?", "Give me a quiz on limits" and "Explain my wrong answer" from stored data. Without `student_id` nothing changes.
+
+```powershell
+curl.exe "http://127.0.0.1:8000/students/student-1/profile?course_id=math"
+curl.exe "http://127.0.0.1:8000/students/student-1/recommendations?course_id=math&limit=5"
+curl.exe -X POST http://127.0.0.1:8000/conversations/<conversation-id>/messages `
+  -H "Content-Type: application/json" `
+  -d "{\"course_id\":\"math\",\"message\":\"Explain derivatives\",\"student_id\":\"student-1\"}"
+```
+
+Try it offline, with no API key (a scripted LLM stands in for Gemini; the learning logic is the real code):
+
+```powershell
+python scripts\demo_adaptive.py
+```
+
+Full documentation of the architecture, rules, API, configuration and tests: [`docs/milestone5.md`](docs/milestone5.md). Real example profiles, recommendations and adapted tutor behavior: `docs/examples/`.
+
+Behavior changes from Milestone 4: one correct answer is now `insufficient_data` rather than `strong`, and quiz `difficulty` defaults to adaptive instead of `medium`. Authentication is still not implemented, so do not expose this development API to untrusted users.

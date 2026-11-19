@@ -1,0 +1,118 @@
+{
+  "student_id": "amina",
+  "course_id": "math",
+  "totals": {
+    "quizzes_completed": 4,
+    "questions_answered": 17,
+    "correct_answers": 6,
+    "overall_percentage": 35.3
+  },
+  "topics": [
+    {
+      "course_id": "math",
+      "topic": "derivatives",
+      "mastery_score": 20.4,
+      "mastery_level": "weak",
+      "confidence": "high",
+      "status": "consistently_low",
+      "flags": [
+        "consistently_low",
+        "regressing",
+        "repeated_mistakes"
+      ],
+      "needs_attention": true,
+      "questions_answered": 12,
+      "quizzes_taken": 3,
+      "explanation": "20% from 3 quiz(zes) and 12 question(s); latest quiz 0%, earlier quizzes averaged 25%.",
+      "missed_concepts": [],
+      "history": [
+        {
+          "quiz_id": "7995d5b9-8f39-455e-b006-f3e6d31845ff",
+          "completed_at": "2026-11-19T16:50:33.706415",
+          "percentage": 25.0,
+          "questions": 4,
+          "wrong": 3
+        },
+        {
+          "quiz_id": "3fdac6c6-5dd8-46ef-94a1-dcee5d16f0e8",
+          "completed_at": "2026-11-19T16:50:33.721076",
+          "percentage": 25.0,
+          "questions": 4,
+          "wrong": 3
+        },
+        {
+          "quiz_id": "dc3f9dae-45ba-4201-a709-72f8d55ab307",
+          "completed_at": "2026-11-19T16:50:33.731166",
+          "percentage": 0.0,
+          "questions": 4,
+          "wrong": 4
+        }
+      ]
+    },
+    {
+      "course_id": "math",
+      "topic": "integrals",
+      "mastery_score": 71.4,
+      "mastery_level": "developing",
+      "confidence": "medium",
+      "status": "single_mistake",
+      "flags": [
+        "single_mistake"
+      ],
+      "needs_attention": false,
+      "questions_answered": 5,
+      "quizzes_taken": 1,
+      "explanation": "71% from 1 quiz(zes) and 5 question(s); latest quiz 80%.",
+      "missed_concepts": [],
+      "history": [
+        {
+          "quiz_id": "bb90d8ca-24ac-4b52-983d-f46f61eff33d",
+          "completed_at": "2026-11-19T16:50:33.742132",
+          "percentage": 80.0,
+          "questions": 5,
+          "wrong": 1
+        }
+      ]
+    }
+  ],
+  "attention_topics": [
+    {
+      "course_id": "math",
+      "topic": "derivatives"
+    }
+  ],
+  "quiz_history": [
+    {
+      "quiz_id": "7995d5b9-8f39-455e-b006-f3e6d31845ff",
+      "course_id": "math",
+      "title": "Derivatives practice",
+      "completed_at": "2026-11-19T16:50:33.706415",
+      "questions": 4,
+      "percentage": 25.0
+    },
+    {
+      "quiz_id": "3fdac6c6-5dd8-46ef-94a1-dcee5d16f0e8",
+      "course_id": "math",
+      "title": "Derivatives practice",
+      "completed_at": "2026-11-19T16:50:33.721076",
+      "questions": 4,
+      "percentage": 25.0
+    },
+    {
+      "quiz_id": "dc3f9dae-45ba-4201-a709-72f8d55ab307",
+      "course_id": "math",
+      "title": "Derivatives practice",
+      "completed_at": "2026-11-19T16:50:33.731166",
+      "questions": 4,
+      "percentage": 0.0
+    },
+    {
+      "quiz_id": "bb90d8ca-24ac-4b52-983d-f46f61eff33d",
+      "course_id": "math",
+      "title": "Integrals practice",
+      "completed_at": "2026-11-19T16:50:33.742132",
+      "questions": 5,
+      "percentage": 80.0
+    }
+  ]
+}

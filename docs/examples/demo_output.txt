@@ -1,0 +1,162 @@
+EduMind AI - Milestone 5 demo (scripted LLM and stub retriever; pages are illustrative)
+
+==============================================================================
+AMINA  (Struggling: low results on derivatives every time)
+==============================================================================
+
+PROFILE: 4 quizzes, 17 answers, 35% overall
+  - derivatives: weak (20%), status=consistently_low, confidence=high
+      quiz history: 25% -> 25% -> 0%
+      why: 20% from 3 quiz(zes) and 12 question(s); latest quiz 0%, earlier quizzes averaged 25%.
+  - integrals: developing (71%), status=single_mistake, confidence=medium
+      quiz history: 80%
+      why: 71% from 1 quiz(zes) and 5 question(s); latest quiz 80%.
+
+RECOMMENDATIONS:
+  [high] derivatives: Revisit the fundamentals of derivatives: every quiz so far was below 50%. Read the course pages below, then take an easy targeted quiz.
+      evidence: Mastery 20% (weak, high confidence) from 3 quiz(zes) and 12 answer(s); latest 0% vs 25% earlier; flags: consistently_low, regressing, repeated_mistakes.
+      course pages: math_bac technique_book.pdf p.112
+  [low] integrals: You made one mistake in integrals so far. A quick review of that point is enough.
+      evidence: Mastery 71% (developing, medium confidence) from 1 quiz(zes) and 5 answer(s); flags: single_mistake.
+      course pages: math_bac technique_book.pdf p.177
+
+NEXT QUIZ DIFFICULTY (adaptive):
+  - derivatives: easy
+  - integrals: medium
+
+TUTOR, asked 'Explain derivatives':
+  style=foundational (mastery of derivatives: weak, status consistently_low)
+  instruction given to the LLM: Explain step by step from first principles. Recall the prerequisite ideas first, use simple wording and one fully worked, simple example, and end with a one-line check question the student can answer. Their results on this topic have been low every time, so be patient and encouraging.
+
+==============================================================================
+YOUSSEF  (Improving: derivatives got much better, limits is solid)
+==============================================================================
+
+PROFILE: 4 quizzes, 20 answers, 75% overall
+  - derivatives: needs_practice (54%), status=improving, confidence=high
+      quiz history: 20% -> 80%
+      why: 54% from 2 quiz(zes) and 10 question(s); latest quiz 80%, earlier quizzes averaged 20%.
+  - limits: strong (90%), status=on_track, confidence=high
+      quiz history: 100% -> 100%
+      why: 90% from 2 quiz(zes) and 10 question(s); latest quiz 100%, earlier quizzes averaged 100%.
+
+RECOMMENDATIONS:
+  [medium] derivatives: You are improving in derivatives (latest 80% vs 20% earlier). Keep going with a revision quiz to lock in the progress.
+      evidence: Mastery 54% (needs_practice, high confidence) from 2 quiz(zes) and 10 answer(s); latest 80% vs 20% earlier; flags: improving, repeated_mistakes.
+  [low] limits: Strong performance in limits. Try advanced application problems or move to a new topic.
+      evidence: Mastery 90% (strong, high confidence) from 2 quiz(zes) and 10 answer(s); latest 100% vs 100% earlier.
+
+NEXT QUIZ DIFFICULTY (adaptive):
+  - derivatives: easy
+  - limits: hard
+
+TUTOR, asked 'Explain derivatives':
+  style=foundational (mastery of derivatives: needs_practice, status improving)
+  instruction given to the LLM: Explain step by step from first principles. Recall the prerequisite ideas first, use simple wording and one fully worked, simple example, and end with a one-line check question the student can answer. Their results on this topic are improving; acknowledge the progress briefly.
+
+==============================================================================
+LINA  (Strong: derivatives mastered, only one answer on vectors so far)
+==============================================================================
+
+PROFILE: 3 quizzes, 11 answers, 91% overall
+  - derivatives: strong (90%), status=on_track, confidence=high
+      quiz history: 100% -> 100%
+      why: 90% from 2 quiz(zes) and 10 question(s); latest quiz 100%, earlier quizzes averaged 100%.
+  - vectors: insufficient_data (33%), status=insufficient_data, confidence=low
+      quiz history: 0%
+      why: 33% from 1 quiz(zes) and 1 question(s); latest quiz 0%. Not enough answers yet to classify this topic (needs 3).
+
+RECOMMENDATIONS:
+  [low] vectors: Answer a few more questions on vectors so your level can be measured (1 answered so far).
+      evidence: Mastery 33% (insufficient_data, low confidence) from 1 quiz(zes) and 1 answer(s); flags: single_mistake.
+  [low] derivatives: Strong performance in derivatives. Try advanced application problems or move to a new topic.
+      evidence: Mastery 90% (strong, high confidence) from 2 quiz(zes) and 10 answer(s); latest 100% vs 100% earlier.
+
+NEXT QUIZ DIFFICULTY (adaptive):
+  - derivatives: hard
+  - vectors: easy
+
+TUTOR, asked 'Explain derivatives':
+  style=advanced (mastery of derivatives: strong, status on_track)
+  instruction given to the LLM: Be concise and skip the basics. Focus on why the method works, edge cases, and an application or extension problem that combines several ideas.
+
+==============================================================================
+KARIM  (Newcomer: no quiz history at all)
+==============================================================================
+
+PROFILE: 0 quizzes, 0 answers, 0% overall
+  (no history yet)
+
+RECOMMENDATIONS:
+  (none: no quiz results to base them on)
+
+NEXT QUIZ DIFFICULTY (adaptive):
+  - derivatives: easy
+
+TUTOR, asked 'Explain derivatives':
+  not personalized (no usable history on this topic): standard explanation
+
+==============================================================================
+CHAT: Amina talks to the tutor
+==============================================================================
+
+Amina: How am I doing?
+Tutor: You have completed 4 quiz(zes) and answered 17 question(s), scoring 35% overall.
+       Your topics, most urgent first:
+       - derivatives: weak (20%), consistently low
+       - integrals: developing (71%), one mistake so far
+       Topics that need attention: derivatives.
+
+Amina: What should I review?
+Tutor: Here is what I suggest, based on your results:
+       - [high] Revisit the fundamentals of derivatives: every quiz so far was below 50%. Read the course pages below, then take an easy targeted quiz.
+         Why: Mastery 20% (weak, high confidence) from 3 quiz(zes) and 12 answer(s); latest 0% vs 25% earlier; flags: consistently_low, regressing, repeated_mistakes.
+         Review: math_bac technique_book.pdf p.112
+       - [low] You made one mistake in integrals so far. A quick review of that point is enough.
+         Why: Mastery 71% (developing, medium confidence) from 1 quiz(zes) and 5 answer(s); flags: single_mistake.
+         Review: math_bac technique_book.pdf p.177
+
+Amina: Give me a quiz on integrals
+Tutor: I created a medium quiz for you: Integrals practice (id: d7e07d9c-3e50-4917-a7ad-79f427005590).
+       Adaptive: mastery of 'integrals' is developing. 71% from 1 quiz(zes) and 5 question(s); latest quiz 80%.
+       
+       1. [integrals] Practice question 49
+          - Option A
+          - Option B
+          - Option C
+       2. [integrals] Practice question 50
+          - Option A
+          - Option B
+          - Option C
+       3. [integrals] Practice question 51
+          - Option A
+          - Option B
+          - Option C
+       4. [integrals] Practice question 52
+          - Option A
+          - Option B
+          - Option C
+       5. [integrals] Practice question 53
+          - Option A
+          - Option B
+          - Option C
+       
+       Submit your answers with POST /quizzes/d7e07d9c-3e50-4917-a7ad-79f427005590/submit.
+
+Amina: Explain my wrong answer
+Tutor: Here are your most recent mistakes:
+       1. [integrals] Practice question 17
+          Your answer: Option B
+          Correct answer: Option A
+          Why: Option A follows from the definition used in the integrals chapter.
+          See: math_bac technique_book.pdf, page 177
+       2. [derivatives] Practice question 12
+          Your answer: Option B
+          Correct answer: Option A
+          Why: Option A follows from the definition used in the derivatives chapter.
+          See: math_bac technique_book.pdf, page 112
+       3. [derivatives] Practice question 11
+          Your answer: Option B
+          Correct answer: Option A
+          Why: Option A follows from the definition used in the derivatives chapter.
+          See: math_bac technique_book.pdf, page 112
