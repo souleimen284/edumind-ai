@@ -39,13 +39,18 @@ class GeneratedQuiz(BaseModel):
     questions: list[GeneratedQuestion] = Field(min_length=1)
 
 
-class AnswerEvaluation(BaseModel):
+class ShortAnswerGrade(BaseModel):
+    """What the LLM is allowed to decide when grading a short answer.
+
+    Topic, maximum score, and correctness are deliberately absent: they come from
+    the stored question and the configured passing threshold, not from the model.
+    Out-of-range scores are rejected rather than clamped, so a score given on a
+    different scale (for example 85/100) cannot silently become full marks.
+    """
+
     score: float = Field(ge=0, le=10)
-    max_score: float = Field(default=10, gt=0)
-    is_correct: bool
-    feedback: str
+    feedback: str = ""
     missing_concepts: list[str] = Field(default_factory=list)
-    topic: str
 
 
 class QuizGenerateRequest(BaseModel):

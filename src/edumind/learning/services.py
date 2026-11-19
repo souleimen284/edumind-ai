@@ -13,18 +13,57 @@ from edumind.retrieval.hybrid_retriever import HybridRetriever
 from edumind.retrieval.models import RetrievalResult
 
 from .models import Quiz, QuizQuestion, Student, StudentAnswer, TopicProgress
-from .schemas import AnswerEvaluation, GeneratedQuiz, QuizGenerateRequest
+from .schemas import GeneratedQuiz, QuizGenerateRequest, ShortAnswerGrade
+from .topics import normalize_text, normalize_topic, normalize_true_false
 
 
 def _parse_json(raw: str) -> dict:
     return json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I))
 
 
+MAX_QUESTION_SCORE = 10.0
+
+
+def short_answer_prompt(question: QuizQuestion, submitted: str) -> str:
+    return f"""You are grading a high-school student's short answer.
+Grade the meaning of the answer against the reference answer, not its wording.
+
+Question: {question.question_text}
+Reference answer: {question.expected_answer}
+Reference explanation: {question.explanation}
+Student answer: {submitted}
+
+Rubric (score from 0 to 10):
+- 10: every key idea of the reference answer is present and correct.
+- 7-9: the key ideas are present, with a minor omission or imprecision.
+- 4-6: partially correct; at least one important idea is missing or wrong.
+- 1-3: mostly incorrect, but contains one relevant correct element.
+- 0: incorrect, empty, or unrelated to the question.
+
+Rules:
+- Accept equivalent notation, phrasing, or language (French or English).
+- Do not penalize spelling mistakes that do not change the meaning.
+- missing_concepts lists the key ideas from the reference answer that the student
+  did not state correctly; it is empty when nothing is missing.
+
+Return only JSON: {{"score": number between 0 and 10, "feedback": "one or two sentences for the student", "missing_concepts": ["string"]}}
+"""
+
+
 class QuizService:
-    def __init__(self, session_factory, retriever: HybridRetriever, llm: LLMProvider):
+    def __init__(
+        self,
+        session_factory,
+        retriever: HybridRetriever,
+        llm: LLMProvider,
+        passing_threshold: float = 0.6,
+    ):
+        if not 0 < passing_threshold <= 1:
+            raise ValueError("passing_threshold must be in (0, 1]")
         self.session_factory = session_factory
         self.retriever = retriever
         self.llm = llm
+        self.passing_threshold = passing_threshold
 
     def _ensure_student(self, session, student_id: str) -> None:
         if session.get(Student, student_id) is None:
@@ -53,17 +92,21 @@ class QuizService:
         normalized = [question.question_text.strip().lower() for question in quiz_data.questions]
         if len(set(normalized)) != len(normalized):
             raise ValueError("Generated quiz contains duplicate questions")
+        # A quiz requested for a topic belongs to that topic: the LLM's per-question
+        # labels are not trusted for grouping. Otherwise its labels are normalized.
+        requested_topic = normalize_topic(request.topic) if request.topic and request.topic.strip() else None
         with self.session_factory.begin() as session:
             self._ensure_student(session, request.student_id)
             quiz = Quiz(
                 id=str(uuid4()), student_id=request.student_id, course_id=request.course_id,
-                title=quiz_data.title, topic=request.topic, difficulty=request.difficulty,
+                title=quiz_data.title, topic=requested_topic, difficulty=request.difficulty,
                 question_count=len(quiz_data.questions),
             )
             for question in quiz_data.questions:
                 quiz.questions.append(QuizQuestion(
                     id=str(uuid4()), question_text=question.question_text,
-                    question_type=question.question_type, topic=question.topic,
+                    question_type=question.question_type,
+                    topic=requested_topic or normalize_topic(question.topic),
                     difficulty=question.difficulty, options_json=json.dumps(question.options),
                     expected_answer=question.expected_answer, explanation=question.explanation,
                     correct_option=question.correct_option, source_filename=question.source_filename,
@@ -105,33 +148,7 @@ class QuizService:
                 if question.id not in answers:
                     raise ValueError(f"Missing answer for question {question.id}")
                 submitted = answers[question.id].strip()
-                if question.question_type == "mcq":
-                    correct = submitted == question.correct_option
-                    evaluation = {
-                        "score": 10.0 if correct else 0.0, "max_score": 10.0,
-                        "is_correct": correct,
-                        "feedback": question.explanation if correct else f"Correct option: {question.correct_option}",
-                        "missing_concepts": [] if correct else [question.topic],
-                        "topic": question.topic,
-                    }
-                elif question.question_type == "true_false":
-                    correct = submitted.lower() == question.expected_answer.lower()
-                    evaluation = {
-                        "score": 10.0 if correct else 0.0, "max_score": 10.0,
-                        "is_correct": correct, "feedback": question.explanation,
-                        "missing_concepts": [] if correct else [question.topic], "topic": question.topic,
-                    }
-                else:
-                    prompt = (
-                        "Evaluate the student's answer against the expected answer using a 0-10 rubric. "
-                        "Return JSON with score,max_score,is_correct,feedback,missing_concepts,topic. "
-                        f"Question: {question.question_text}\nExpected answer: {question.expected_answer}\n"
-                        f"Student answer: {submitted}\nTopic: {question.topic}"
-                    )
-                    try:
-                        evaluation = AnswerEvaluation.model_validate(_parse_json(self.llm.generate(prompt))).model_dump()
-                    except Exception as error:
-                        raise RuntimeError("LLM returned an invalid answer evaluation") from error
+                evaluation = self._evaluate(question, submitted)
                 session.add(StudentAnswer(
                     id=str(uuid4()), quiz_question_id=question.id, student_id=student_id,
                     submitted_answer=submitted, score=evaluation["score"], max_score=evaluation["max_score"],
@@ -150,14 +167,49 @@ class QuizService:
                     "incorrect_answers": sum(not item["is_correct"] for item in evaluations),
                     "evaluations": evaluations}
 
+    def _evaluate(self, question: QuizQuestion, submitted: str) -> dict:
+        """Grade one answer. The topic and maximum score always come from the question."""
+        if question.question_type == "mcq":
+            correct = normalize_text(submitted) == normalize_text(question.correct_option or "")
+            score = MAX_QUESTION_SCORE if correct else 0.0
+            feedback = question.explanation if correct else f"Correct option: {question.correct_option}"
+            missing = [] if correct else [question.topic]
+        elif question.question_type == "true_false":
+            expected = normalize_true_false(question.expected_answer)
+            correct = expected is not None and normalize_true_false(submitted) == expected
+            score = MAX_QUESTION_SCORE if correct else 0.0
+            feedback = question.explanation
+            missing = [] if correct else [question.topic]
+        elif not submitted:
+            # A blank short answer is wrong by definition; no LLM call is needed.
+            score, feedback, missing = 0.0, "No answer was given.", [question.topic]
+        else:
+            try:
+                grade = ShortAnswerGrade.model_validate(
+                    _parse_json(self.llm.generate(short_answer_prompt(question, submitted)))
+                )
+            except Exception as error:
+                raise RuntimeError("LLM returned an invalid answer evaluation") from error
+            score, feedback, missing = grade.score, grade.feedback, grade.missing_concepts
+        return {
+            "score": float(score),
+            "max_score": MAX_QUESTION_SCORE,
+            # Correctness is a policy decision, not the LLM's: score / max >= threshold.
+            "is_correct": score / MAX_QUESTION_SCORE >= self.passing_threshold,
+            "feedback": feedback,
+            "missing_concepts": missing,
+            "topic": question.topic,
+        }
+
     @staticmethod
     def _update_progress(session, student_id, course_id, evaluations):
         grouped = {}
         for item in evaluations:
-            grouped.setdefault(item["topic"], [0, 0, 0])
-            grouped[item["topic"]][0] += item["score"]
-            grouped[item["topic"]][1] += item["max_score"]
-            grouped[item["topic"]][2] += 1
+            topic = normalize_topic(item["topic"])
+            grouped.setdefault(topic, [0, 0, 0])
+            grouped[topic][0] += item["score"]
+            grouped[topic][1] += item["max_score"]
+            grouped[topic][2] += 1
         for topic, (earned, possible, attempts) in grouped.items():
             progress = session.scalar(select(TopicProgress).where(
                 TopicProgress.student_id == student_id, TopicProgress.course_id == course_id,

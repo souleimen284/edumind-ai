@@ -56,6 +56,7 @@ def create_app(
             create_session_factory(settings.quiz_database_path),
             retriever,
             llm,
+            passing_threshold=settings.passing_threshold,
         )
         app.include_router(create_quiz_router(learning_service))
     return app
