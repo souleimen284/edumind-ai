@@ -12,7 +12,10 @@ from edumind.rag.providers import LLMProvider
 from edumind.retrieval.hybrid_retriever import HybridRetriever
 from edumind.retrieval.models import RetrievalResult
 
-from .analytics import MasteryPolicy, assess_topic, estimate_mastery
+from .analytics import (
+    DIFFICULTY_GUIDE, MasteryPolicy, assess_topic, difficulty_for_level,
+    difficulty_for_score, estimate_mastery,
+)
 from .models import Quiz, QuizQuestion, Student, StudentAnswer, TopicProgress
 from .profile import ProfileService
 from .schemas import GeneratedQuiz, QuizGenerateRequest, ShortAnswerGrade
@@ -74,15 +77,33 @@ class QuizService:
         if session.get(Student, student_id) is None:
             session.add(Student(id=student_id))
 
+    def choose_difficulty(self, request: QuizGenerateRequest) -> tuple[str, str]:
+        """Return (difficulty, reason). An explicit request always wins; otherwise the
+        difficulty follows the student's demonstrated mastery of the topic (or course)."""
+        if request.difficulty:
+            return request.difficulty, "Difficulty chosen explicitly in the request."
+        if request.topic and request.topic.strip():
+            mastery = self.profiles.topic_mastery(request.student_id, request.course_id, request.topic)
+            difficulty = difficulty_for_level(mastery.level)
+            return difficulty, f"Adaptive: mastery of '{normalize_topic(request.topic)}' is {mastery.level}. {mastery.explanation}"
+        score = self.profiles.course_mastery_score(request.student_id, request.course_id)
+        if score is None:
+            return "easy", "Adaptive: no reliable history in this course yet, starting with foundational questions."
+        return difficulty_for_score(score, self.mastery_policy), (
+            f"Adaptive: average mastery across the course's assessed topics is {score:.0f}%."
+        )
+
     def generate(self, request: QuizGenerateRequest) -> dict:
         query = request.topic or f"key concepts in {request.course_id}"
         results = self.retriever.retrieve(query, request.course_id, max(request.question_count * 2, 5))
         if not results:
             raise ValueError("The course does not contain enough material to generate a quiz")
         context = build_context(results)
+        difficulty, difficulty_reason = self.choose_difficulty(request)
         prompt = (
             f"Generate exactly {request.question_count} unique grounded questions as JSON. "
-            f"Difficulty={request.difficulty}; types={request.question_types}; topic={request.topic or 'course concepts'}.\n"
+            f"Difficulty={difficulty} ({DIFFICULTY_GUIDE[difficulty]}); "
+            f"types={request.question_types}; topic={request.topic or 'course concepts'}.\n"
             "Return {\"title\": string, \"questions\": [question objects]}. Each object must contain "
             "question_text, question_type, topic, difficulty, options, expected_answer, explanation, "
             "correct_option, source_filename, source_page. Use only the context and cite its page.\n"
@@ -104,7 +125,7 @@ class QuizService:
             self._ensure_student(session, request.student_id)
             quiz = Quiz(
                 id=str(uuid4()), student_id=request.student_id, course_id=request.course_id,
-                title=quiz_data.title, topic=requested_topic, difficulty=request.difficulty,
+                title=quiz_data.title, topic=requested_topic, difficulty=difficulty,
                 question_count=len(quiz_data.questions),
             )
             for question in quiz_data.questions:
@@ -112,13 +133,14 @@ class QuizService:
                     id=str(uuid4()), question_text=question.question_text,
                     question_type=question.question_type,
                     topic=requested_topic or normalize_topic(question.topic),
-                    difficulty=question.difficulty, options_json=json.dumps(question.options),
+                    difficulty=difficulty, options_json=json.dumps(question.options),
                     expected_answer=question.expected_answer, explanation=question.explanation,
                     correct_option=question.correct_option, source_filename=question.source_filename,
                     source_page=question.source_page,
                 ))
             session.add(quiz)
-        return self.public_quiz(quiz)
+        return {**self.public_quiz(quiz), "adaptive_difficulty": request.difficulty is None,
+                "difficulty_reason": difficulty_reason}
 
     @staticmethod
     def public_quiz(quiz: Quiz) -> dict:

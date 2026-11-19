@@ -57,7 +57,8 @@ class QuizGenerateRequest(BaseModel):
     student_id: str = Field(min_length=1)
     course_id: str = Field(min_length=1)
     topic: str | None = None
-    difficulty: Difficulty = "medium"
+    # None means "choose from the student's mastery" (see QuizService.choose_difficulty).
+    difficulty: Difficulty | None = None
     question_count: int = Field(default=5, ge=1, le=50)
     question_types: list[QuestionType] = Field(default_factory=lambda: ["mcq"])
 

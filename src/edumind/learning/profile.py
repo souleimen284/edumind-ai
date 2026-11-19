@@ -11,8 +11,8 @@ from datetime import datetime
 from sqlalchemy import select
 
 from .analytics import (
-    ATTENTION_STATUSES, NEEDS_PRACTICE, STATUS_PRIORITY, WEAK,
-    MasteryPolicy, QuizTopicResult, assess_topic, estimate_mastery,
+    ATTENTION_STATUSES, INSUFFICIENT_DATA, NEEDS_PRACTICE, STATUS_PRIORITY, WEAK,
+    MasteryEstimate, MasteryPolicy, QuizTopicResult, assess_topic, estimate_mastery,
 )
 from .models import Quiz, QuizQuestion, StudentAnswer
 from .topics import normalize_topic
@@ -74,6 +74,20 @@ class ProfileService:
             ]
             for key, quizzes in grouped.items()
         }
+
+    def topic_mastery(self, student_id: str, course_id: str, topic: str) -> MasteryEstimate:
+        """Mastery estimate for one topic (never raises; no history means insufficient data)."""
+        with self.session_factory() as session:
+            results = self.topic_results(session, student_id, course_id)
+        return estimate_mastery(results.get((course_id, normalize_topic(topic)), []), self.policy)
+
+    def course_mastery_score(self, student_id: str, course_id: str) -> float | None:
+        """Average mastery score over the course's topics that have enough evidence, or None."""
+        with self.session_factory() as session:
+            results = self.topic_results(session, student_id, course_id)
+        estimates = [estimate_mastery(history, self.policy) for history in results.values()]
+        scores = [item.score for item in estimates if item.level != INSUFFICIENT_DATA]
+        return sum(scores) / len(scores) if scores else None
 
     def topic_summary(self, course_id: str, topic: str, results: list[QuizTopicResult]) -> dict:
         mastery = estimate_mastery(results, self.policy)

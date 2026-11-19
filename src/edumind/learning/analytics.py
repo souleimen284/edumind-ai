@@ -36,6 +36,23 @@ STATUS_PRIORITY = (
 ATTENTION_STATUSES = frozenset({CONSISTENTLY_LOW, REGRESSING, REPEATED_MISTAKES})
 
 
+# What each exercise difficulty means; included in the quiz-generation prompt.
+DIFFICULTY_GUIDE = {
+    "easy": (
+        "foundational questions: definitions, direct one-step application of a single "
+        "rule or formula, with simple numbers and no hidden traps"
+    ),
+    "medium": (
+        "intermediate exercises: multi-step problems that combine two ideas or require "
+        "choosing the right method"
+    ),
+    "hard": (
+        "advanced exercises: application and problem-solving that combine several "
+        "concepts, unfamiliar situations, and reasoning about why a method works"
+    ),
+}
+
+
 @dataclass(frozen=True)
 class MasteryPolicy:
     """Tunable constants. Defaults are documented in the README."""
@@ -92,6 +109,25 @@ class MasteryEstimate:
 class TopicAssessment:
     flags: tuple[str, ...]
     status: str
+
+
+def difficulty_for_level(level: str) -> str:
+    """Exercise difficulty for a topic's mastery level.
+
+    weak / needs_practice -> easy, developing -> medium, strong -> hard. A topic with no
+    reliable evidence ("insufficient_data") starts with foundational questions.
+    """
+    return {STRONG: "hard", DEVELOPING: "medium"}.get(level, "easy")
+
+
+def difficulty_for_score(score: float, policy: MasteryPolicy | None = None) -> str:
+    """Same mapping, from a 0-100 mastery score (used for course-wide quizzes)."""
+    policy = policy or MasteryPolicy()
+    if score >= policy.strong_from:
+        return "hard"
+    if score >= policy.practice_below:
+        return "medium"
+    return "easy"
 
 
 def estimate_mastery(results: list[QuizTopicResult], policy: MasteryPolicy | None = None) -> MasteryEstimate:
