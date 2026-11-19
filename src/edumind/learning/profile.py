@@ -6,6 +6,7 @@ computed from that history on read, so there is a single source of truth.
 """
 
 import json
+from collections import Counter
 from datetime import datetime
 
 from sqlalchemy import select
@@ -15,7 +16,7 @@ from .analytics import (
     MasteryEstimate, MasteryPolicy, QuizTopicResult, assess_topic, estimate_mastery,
 )
 from .models import Quiz, QuizQuestion, StudentAnswer
-from .topics import normalize_topic
+from .topics import normalize_text, normalize_topic
 
 TopicKey = tuple[str, str]  # (course_id, normalized topic)
 
@@ -92,6 +93,13 @@ class ProfileService:
     def topic_summary(self, course_id: str, topic: str, results: list[QuizTopicResult]) -> dict:
         mastery = estimate_mastery(results, self.policy)
         assessment = assess_topic(results, topic, self.policy)
+        topic_key = normalize_text(topic)
+        missed = Counter(
+            concept
+            for item in results
+            for concept in (normalize_text(value) for value in item.missing_concepts)
+            if concept and concept != topic_key
+        )
         return {
             "course_id": course_id,
             "topic": topic,
@@ -105,6 +113,10 @@ class ProfileService:
             "questions_answered": mastery.questions,
             "quizzes_taken": mastery.quizzes,
             "explanation": mastery.explanation,
+            # Concepts the grader reported as missing, most frequent first (topic name excluded).
+            "missed_concepts": [
+                {"concept": concept, "count": count} for concept, count in missed.most_common(5)
+            ],
             "history": [
                 {"quiz_id": item.quiz_id, "completed_at": _iso(item.completed_at),
                  "percentage": round(item.percentage, 1), "questions": item.questions,

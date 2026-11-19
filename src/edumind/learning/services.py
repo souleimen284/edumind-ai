@@ -18,6 +18,7 @@ from .analytics import (
 )
 from .models import Quiz, QuizQuestion, Student, StudentAnswer, TopicProgress
 from .profile import ProfileService
+from .recommendations import RecommendationService
 from .schemas import GeneratedQuiz, QuizGenerateRequest, ShortAnswerGrade
 from .topics import normalize_text, normalize_topic, normalize_true_false
 
@@ -72,6 +73,7 @@ class QuizService:
         self.passing_threshold = passing_threshold
         self.mastery_policy = mastery_policy or MasteryPolicy()
         self.profiles = ProfileService(session_factory, self.mastery_policy)
+        self.recommender = RecommendationService(self.profiles, retriever)
 
     def _ensure_student(self, session, student_id: str) -> None:
         if session.get(Student, student_id) is None:
@@ -281,6 +283,9 @@ class QuizService:
 
     def profile(self, student_id: str, course_id: str | None = None) -> dict:
         return self.profiles.get_profile(student_id, course_id)
+
+    def recommendations(self, student_id: str, course_id: str | None = None, limit: int = 10) -> list[dict]:
+        return self.recommender.recommend(student_id, course_id, limit)
 
     def results(self, quiz_id: str, student_id: str) -> dict:
         with self.session_factory() as session:

@@ -57,38 +57,7 @@ def create_quiz_router(service) -> APIRouter:
         return service.progress(student_id, course_id)
 
     @router.get("/students/{student_id}/recommendations")
-    def get_recommendations(student_id: str):
-        progress = service.progress(student_id)
-        recommendations = []
-        for item in progress:
-            if item["mastery_level"] in {"weak", "needs_practice"}:
-                recommendations.append({
-                    "priority": "high",
-                    "course_id": item["course_id"],
-                    "topic": item["topic"],
-                    "recommendation": f"Review {item['topic']} and practice more questions.",
-                })
-            elif item["mastery_level"] == "insufficient_data":
-                recommendations.append({
-                    "priority": "low",
-                    "course_id": item["course_id"],
-                    "topic": item["topic"],
-                    "recommendation": f"Answer a few more questions on {item['topic']} so your level can be measured.",
-                })
-            elif item["mastery_level"] == "developing":
-                recommendations.append({
-                    "priority": "medium",
-                    "course_id": item["course_id"],
-                    "topic": item["topic"],
-                    "recommendation": f"Continue practicing {item['topic']} with a harder quiz.",
-                })
-            else:
-                recommendations.append({
-                    "priority": "low",
-                    "course_id": item["course_id"],
-                    "topic": item["topic"],
-                    "recommendation": f"Performance is strong in {item['topic']}; move to a new topic.",
-                })
-        return recommendations
+    def get_recommendations(student_id: str, course_id: str | None = None, limit: int = 10):
+        return service.recommendations(student_id, course_id, limit)
 
     return router
