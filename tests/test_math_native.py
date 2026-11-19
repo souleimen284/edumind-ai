@@ -10,7 +10,7 @@ from edumind.math.native_extractor import (
     NativeExtractor,
     Span,
     build_segments,
-    segment_to_item,
+    items_from_segments,
 )
 
 
@@ -29,13 +29,11 @@ def span(text, x0, baseline, size=10.0, font="Helvetica", width=None):
 
 
 def items_for(spans, bars=None):
-    segments = build_segments(spans, bars)
-    return [it for it in (segment_to_item(s, 1) for s in segments) if it is not None]
+    return items_from_segments(build_segments(spans, bars), 1)
 
 
 def items_for_graphics(spans, graphics):
-    segments = build_segments(spans, None, graphics)
-    return [it for it in (segment_to_item(s, 1) for s in segments) if it is not None]
+    return items_from_segments(build_segments(spans, None, graphics), 1)
 
 
 # ---------- real PDFs generated on the fly ----------
@@ -150,13 +148,14 @@ def test_blank_gap_means_missing_symbols():
 
 def test_integral_bounds_are_merged_into_one_group():
     spans = [
-        span("A = ", 10, 100), span("∫", 40, 100, width=6),
-        span("-", 46.5, 106, size=6, width=3), span("0", 46.5, 94, size=6, width=3),
-        span("π", 50, 106, size=6, width=3),
+        span("A = ", 10, 100), span("∫", 27, 100, width=6),
+        span("-", 33.5, 106, size=6, width=3), span("0", 33.5, 94, size=6, width=3),
+        span("π", 37, 106, size=6, width=3),
+        span("cos 2x dx", 42, 100, width=45),
     ]
     [item] = items_for(spans)
-    assert item.status is ItemStatus.RELIABLE and item.text == "A = ∫_{-π}^{0}"
-    assert item.latex == r"A = \int _{-\pi }^{0}" and item.latex_valid
+    assert item.status is ItemStatus.RELIABLE and item.text == "A = ∫_{-π}^{0} cos 2x dx"
+    assert item.latex == r"A = \int _{-\pi }^{0} \cos 2x dx" and item.latex_valid
 
 
 def test_sum_limits_stacked_around_big_operator_are_attached():

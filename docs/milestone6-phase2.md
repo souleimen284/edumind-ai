@@ -28,11 +28,17 @@ code are additive: `GeminiProvider.generate_with_image`, new optional `Settings`
   HTTP errors, invalid schema -> `vision_failed`, native flag kept, nothing invented.
 
 ## Known limits (measured on the sample book)
-- Native can only clear 19 of 392 pages (15 clean, 4 `native_ok`); 373 (95%) need vision. Native is a
+- Native can only clear 18 of 392 pages (15 clean, 3 `native_ok`); 374 (95%) need vision. Native is a
   detector plus a safe fallback for light notation, not a formula reader for this MathType book.
 - `native_ok` means "no corruption signal detected", not proof of completeness (e.g. vector arrows drawn
   without a nearby thin bar can be lost). Compare samples with the rendered page.
 - Vision accuracy is NOT yet measured; Phase 6 evaluates it against a hand-transcribed gold set.
+
+## Reliability rules added after the page 188/242 review
+- Scripts attach using the *ink* extent of the base (padding spaces ignored), and tall glyphs (integral/sum signs) group with their line.
+- An item that has an uncertain neighbour on, above or below it (orphan script, overline glyph, fraction part, private glyph, incomplete integral) is downgraded to `uncertain` (`adjacent_uncertain`).
+- New flags: `overline_glyph`, `missing_integrand`, `missing_operator`, `inter_element_gap` (a glyph is absent from the text layer), fractions detected per span (so pi over 2 inside an integral bound is caught).
+- Known trade-off: roughly 1 in 7 flagged items on the checked pages had correct text (over-flagging); this is intentional.
 
 ## Commands (from the project root)
 ```

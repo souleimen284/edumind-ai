@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 import statistics
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable, Iterator
 
@@ -79,6 +79,22 @@ class Span:
     x1: float
     y1: float
     baseline: float
+    ix0: float | None = None  # ink extent: first/last non-space glyph (spans often carry padding spaces)
+    ix1: float | None = None
+
+    @property
+    def ink_x0(self) -> float:
+        if self.ix0 is not None:
+            return self.ix0
+        lead = len(self.text) - len(self.text.lstrip())
+        return self.x0 + lead * (self.x1 - self.x0) / max(len(self.text), 1)  # estimate from average glyph width
+
+    @property
+    def ink_x1(self) -> float:
+        if self.ix1 is not None:
+            return self.ix1
+        trail = len(self.text) - len(self.text.rstrip())
+        return self.x1 - trail * (self.x1 - self.x0) / max(len(self.text), 1)
 
     @property
     def font_name(self) -> str:
@@ -110,6 +126,14 @@ class Segment:
     @property
     def x1(self) -> float:
         return max(e.span.x1 for e in self.elements)
+
+    @property
+    def ink_x0(self) -> float:
+        return min(e.span.ink_x0 for e in self.elements)
+
+    @property
+    def ink_x1(self) -> float:
+        return max(e.span.ink_x1 for e in self.elements)
 
     @property
     def y0(self) -> float:
@@ -154,7 +178,7 @@ def build_segments(
     for s in sorted(bases, key=lambda t: (t.baseline, t.x0)):
         for row in rows:
             ref = statistics.mean(e.span.baseline for e in row)
-            if abs(s.baseline - ref) <= 0.4 * body:
+            if abs(s.baseline - ref) <= 0.4 * max(body, s.size):
                 row.append(Element(s))
                 break
         else:
@@ -168,10 +192,11 @@ def build_segments(
             for e in row:
                 b = e.span
                 dy = sc.baseline - b.baseline
-                gap = sc.x0 - b.x1
+                gap = sc.ink_x0 - b.ink_x1
                 if abs(dy) < 0.2 * b.size and -2.0 <= gap <= 3.0 * b.size:
                     same_baseline_row = row
-                if 0.2 * b.size <= abs(dy) <= 0.95 * b.size and -0.3 * b.size <= gap <= 0.6 * b.size:
+                min_dy = (0.1 if b.text.strip() in ("∫", "∑", "∏") else 0.2) * b.size
+                if min_dy <= abs(dy) <= 0.95 * b.size and -0.3 * b.size <= gap <= 0.6 * b.size:
                     dist = abs(gap) + abs(dy)
                     if best is None or dist < best[0]:
                         best = (dist, row, "sup" if dy < 0 else "sub")
@@ -196,7 +221,7 @@ def build_segments(
         current: list[Element] = []
         for el in ordered:
             if current:
-                gap = el.span.x0 - max(e.span.x1 for e in current)
+                gap = el.span.ink_x0 - max(e.span.ink_x1 for e in current)
                 if gap > 2.5 * body:
                     segments.append(Segment(current))
                     current = []
@@ -227,10 +252,19 @@ def _annotate(seg: Segment) -> None:
             seg.reasons.add("private_use_glyph")
     if seg.orphan:
         seg.reasons.add("orphan_script")
+    if all(set(e.span.text.strip()) <= set("_\u203e\u00af\u02c9\u2015\u2500-") and e.span.text.strip() for e in seg.elements) and any(
+        c in "_\u203e\u00af\u02c9" for e in seg.elements for c in e.span.text
+    ):
+        seg.reasons.add("overline_glyph")  # conjugate / segment / vector bar written as a text glyph
     if any(re.search(r" {3,}", e.span.text) for e in seg.elements):
         seg.reasons.add("blank_gap")
     if any(e.small_inline for e in seg.elements):
         seg.soft_reasons.add("small_inline_span")
+    ordered = sorted(seg.elements, key=lambda e: e.span.ink_x0)
+    for left, right in zip(ordered, ordered[1:]):
+        if right.span.ink_x0 - left.span.ink_x1 > 1.0 * seg.size:
+            seg.soft_reasons.add("inter_element_gap")  # a glyph (e.g. a '+') is absent from the text layer
+            break
 
 
 def _mark_graphics(
@@ -254,24 +288,61 @@ def _mark_graphics(
 
 
 def _mark_fractions(segments: list[Segment], bars: list[tuple[float, float, float]]) -> None:
-    """A stacked fraction = a thin bar with short text directly above AND below it."""
+    """A stacked fraction = a thin bar with short text directly above AND below it.
+
+    Works on individual spans, so a numerator/denominator that was attached as a script
+    (e.g. pi over 2 in an integral bound) still flags the segment that contains it.
+    """
+    items = [(seg, e.span) for seg in segments for e in seg.elements if len(e.span.text.strip()) <= 25]
     for bx0, bx1, by in bars:
         above: list[Segment] = []
         below: list[Segment] = []
-        for seg in segments:
-            if sum(len(e.span.text.strip()) for e in seg.elements) > 25:
+        for seg, sp in items:
+            overlap = min(bx1, sp.ink_x1) - max(bx0, sp.ink_x0)
+            if overlap < 0.5 * min(bx1 - bx0, max(sp.ink_x1 - sp.ink_x0, 0.1)):
                 continue
-            overlap = min(bx1, seg.x1) - max(bx0, seg.x0)
-            if overlap < 0.5 * min(bx1 - bx0, seg.x1 - seg.x0):
-                continue
-            lim = 0.8 * seg.size
-            if -1.0 <= by - seg.y1 <= lim:  # segment sits above the bar
+            lim = 0.8 * max(sp.size, 8.0)
+            if -1.0 <= by - sp.y1 <= lim:
                 above.append(seg)
-            elif -1.0 <= seg.y0 - by <= lim:  # segment sits below the bar
+            elif -1.0 <= sp.y0 - by <= lim:
                 below.append(seg)
         if above and below:
             for seg in above + below:
                 seg.reasons.add("fraction_bar")
+
+
+def _adjacent(seg: Segment, other: Segment) -> bool:
+    """``other`` sits on, directly above or directly below ``seg`` (horizontal overlap + vertical proximity)."""
+    if other.ink_x1 < seg.ink_x0 - 0.3 * seg.size or other.ink_x0 > seg.ink_x1 + 0.3 * seg.size:
+        return False
+    center = (other.y0 + other.y1) / 2
+    return seg.y0 - 0.6 * seg.size <= center <= seg.y1 + 0.6 * seg.size
+
+
+def items_from_segments(segments: list[Segment], page_number: int) -> list[MathItem]:
+    """Build items, then downgrade any reliable item that has an uncertain neighbour.
+
+    A neighbour that is uncertain (orphan script, private glyph, overline, fraction part,
+    incomplete integral...) sitting on or right next to a segment may belong to its formula,
+    so that segment is not trustworthy either. Prefer flagging over an incomplete formula.
+    """
+    pairs = [(seg, segment_to_item(seg, page_number)) for seg in segments]
+    uncertain = [seg for seg, it in pairs if it is not None and it.status is ItemStatus.UNCERTAIN]
+    out: list[MathItem] = []
+    for seg, item in pairs:
+        if item is None:
+            continue
+        if any(_adjacent(seg, other) for other in uncertain if other is not seg):
+            item = replace(
+                item,
+                status=ItemStatus.UNCERTAIN,
+                latex=None,
+                latex_valid=None,
+                validation_errors=(),
+                reasons=tuple(sorted(set(item.reasons) | {"adjacent_uncertain"})),
+            )
+        out.append(item)
+    return out
 
 
 def _join(parts: list[tuple[str, float, float]], size: float) -> str:
@@ -305,13 +376,13 @@ def _render(seg: Segment, convert) -> tuple[str, list[str]]:
         problems.extend(bad)
         if e.script:
             run[e.script] += text
-            prev_x1 = e.span.x1
+            prev_x1 = e.span.ink_x1
             continue
         flush()
-        if prev_x1 is not None and e.span.x0 - prev_x1 > 0.12 * seg.size and not out.endswith(" "):
+        if prev_x1 is not None and e.span.ink_x0 - prev_x1 > 0.12 * seg.size and not out.endswith(" "):
             out += " "
         out += text
-        prev_x1 = e.span.x1
+        prev_x1 = e.span.ink_x1
     flush()
     return re.sub(r"\s+", " ", out).strip(), problems
 
@@ -379,6 +450,11 @@ def _integrity_reasons(seg: Segment, text: str, formula_like: bool) -> set[str]:
         reasons.add("ambiguous_script_sequence")
     if re.search(r"[∀∃∈∉⊂⊃≤≥=<>]\s*[∈∉⊂⊃≤≥]", t):
         reasons.add("double_operator")
+    if re.search(r"∫(_\{[^{}]*\})?(\^\{[^{}]*\})?\s*(d[a-zA-Z]\b|[;,.:]|$)", t):
+        reasons.add("missing_integrand")
+    body = re.sub(r"^\s*\w{1,2}\)\s*", "", t)  # drop list markers such as "2)"
+    if re.search(r"(?<![A-Za-zÀ-ÿ])[A-Za-z]\s+\d|[}\)]\s+\d", body):
+        reasons.add("missing_operator")  # e.g. "x^{2} 4 x": the sign between the terms is not in the text layer
     for op in re.finditer(r"[∑∏]", t):
         if not re.match(r"[∑∏]\s*_\{[^{}]+\}\^\{[^{}]+\}", t[op.start():]):
             reasons.add("incomplete_limits")
@@ -444,13 +520,21 @@ def segment_to_item(seg: Segment, page_number: int) -> MathItem | None:
 
 def page_spans(page) -> list[Span]:
     spans: list[Span] = []
-    for block in page.get_text("dict").get("blocks", []):
+    for block in page.get_text("rawdict").get("blocks", []):
         if block.get("type") != 0:
             continue
         for line in block.get("lines", []):
             for sp in line.get("spans", []):
+                chars = sp.get("chars", [])
+                text = "".join(c["c"] for c in chars)
+                ink = [c for c in chars if c["c"].strip()]
                 x0, y0, x1, y1 = sp["bbox"]
-                spans.append(Span(sp["text"], sp["font"], float(sp["size"]), x0, y0, x1, y1, float(sp["origin"][1])))
+                spans.append(
+                    Span(
+                        text, sp["font"], float(sp["size"]), x0, y0, x1, y1, float(sp["origin"][1]),
+                        ink[0]["bbox"][0] if ink else x0, ink[-1]["bbox"][2] if ink else x1,
+                    )
+                )
     return spans
 
 
@@ -511,7 +595,7 @@ class NativeExtractor(FormulaExtractor):
                     reasons=["no_text_layer", f"images:{n_images}"],
                 )
             return PageExtraction(number, filename, self.name, PageStatus.CLEAN, original, "", reasons=["empty_page"])
-        items = [it for it in (segment_to_item(s, number) for s in segments) if it is not None]
+        items = items_from_segments(segments, number)
         text = "\n".join(segment_text(s) for s in segments)
         uncertain = [it for it in items if it.status is ItemStatus.UNCERTAIN]
         for it in uncertain:
