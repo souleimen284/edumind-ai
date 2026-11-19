@@ -1,5 +1,6 @@
 """Configurable LLM providers with a real Gemini implementation."""
 
+import base64
 import json
 import os
 import time
@@ -30,13 +31,22 @@ class GeminiProvider(LLMProvider):
         self.max_retries = max_retries
 
     def generate(self, prompt: str) -> str:
+        return self._call([{"text": prompt}])
+
+    def generate_with_image(self, prompt: str, image: bytes, mime_type: str = "image/png") -> str:
+        """Send a prompt plus one inline image (used by Milestone 6 math extraction)."""
+        part = {"inline_data": {"mime_type": mime_type, "data": base64.b64encode(image).decode()}}
+        return self._call([{"text": prompt}, part])
+
+    def _call(self, parts: list[dict]) -> str:
+        self.last_usage: dict = {}
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
             f"?key={self.api_key}"
         )
         payload = json.dumps(
             {
-                "contents": [{"parts": [{"text": prompt}]}],
+                "contents": [{"parts": parts}],
                 "generationConfig": {"responseMimeType": "application/json"},
             }
         ).encode()
@@ -60,6 +70,9 @@ class GeminiProvider(LLMProvider):
                 if attempt == self.max_retries:
                     raise RuntimeError(f"Gemini request failed: {error}") from error
                 time.sleep(min(2**attempt, 8))
+        usage = body.get("usageMetadata") if isinstance(body, dict) else None
+        if isinstance(usage, dict):
+            self.last_usage = usage
         try:
             return body["candidates"][0]["content"]["parts"][0]["text"]
         except (KeyError, IndexError, TypeError) as error:

@@ -26,6 +26,10 @@ class Settings:
     flag_min_questions: int = 5
     trend_threshold: float = 15.0
     low_quiz_percentage: float = 50.0
+    math_cache_directory: Path = Path("data/math_cache")
+    math_output_directory: Path = Path("data/math")
+    math_vision_model: str = ""  # empty = use llm_model
+    math_vision_max_pages: int = 5
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -66,5 +70,15 @@ class Settings:
             trend_threshold=float(os.getenv("EDUMIND_TREND_THRESHOLD", str(cls.trend_threshold))),
             low_quiz_percentage=float(
                 os.getenv("EDUMIND_LOW_QUIZ_PERCENTAGE", str(cls.low_quiz_percentage))
+            ),
+            math_cache_directory=Path(
+                os.getenv("EDUMIND_MATH_CACHE_DIR", str(cls.math_cache_directory))
+            ),
+            math_output_directory=Path(
+                os.getenv("EDUMIND_MATH_OUTPUT_DIR", str(cls.math_output_directory))
+            ),
+            math_vision_model=os.getenv("EDUMIND_MATH_VISION_MODEL", cls.math_vision_model),
+            math_vision_max_pages=int(
+                os.getenv("EDUMIND_MATH_VISION_MAX_PAGES", str(cls.math_vision_max_pages))
             ),
         )

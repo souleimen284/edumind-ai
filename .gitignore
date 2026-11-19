@@ -9,3 +9,5 @@ data/chroma_db/
 *.embedding
 *.bin
 *.egg-info/
+data/math_cache/
+data/math/

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from edumind.config import Settings
@@ -39,6 +40,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw_args = sys.argv[1:] if argv is None else argv
+    if raw_args and raw_args[0] == "math-extract":  # Milestone 6; avoids loading embeddings/Chroma
+        from edumind.math.cli import main as math_main
+
+        return math_main(raw_args[1:])
     settings = Settings.from_environment()
     args = build_parser().parse_args(argv)
     embeddings = SentenceTransformerEmbeddings(settings.embedding_model)
