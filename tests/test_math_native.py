@@ -105,7 +105,7 @@ def test_missing_pdf_and_bad_page_raise_clear_errors(tmp_path):
 def test_private_mathtype_font_is_masked_and_flagged():
     spans = [span("g(x) = ", 10, 100), span("ru alIoU", 45, 100, font="ABCDEF+MT-Extra")]
     [item] = items_for(spans)
-    assert item.status is ItemStatus.UNCERTAIN and item.latex is None
+    assert item.status is ItemStatus.REQUIRES_VISION and item.latex is None  # glyph identity is unknowable natively
     assert any(r.startswith("private_math_font") for r in item.reasons)
     assert UNKNOWN_MARK in item.text and "ru alIoU" not in item.text
 
@@ -113,7 +113,7 @@ def test_private_mathtype_font_is_masked_and_flagged():
 def test_structural_bracket_glyphs_are_flagged():
     spans = [span("on a ", 10, 100), span("⎡⎣", 40, 100), span("u(x)", 50, 100), span("⎤⎦", 70, 100)]
     [item] = items_for(spans)
-    assert item.status is ItemStatus.UNCERTAIN and "structural_glyph" in item.reasons
+    assert item.status is ItemStatus.REQUIRES_VISION and "structural_glyph" in item.reasons
 
 
 def test_unmapped_symbol_prevents_latex():
@@ -126,7 +126,7 @@ def test_stacked_fraction_bar_flags_numerator_and_denominator():
     spans = [span("1", 100, 100, width=5), span("2", 100, 120, width=5)]
     items = items_for(spans, bars=[(96.0, 110.0, 108.0)])
     assert len(items) == 2
-    assert all(it.status is ItemStatus.UNCERTAIN and "fraction_bar" in it.reasons for it in items)
+    assert all(it.status is ItemStatus.REQUIRES_VISION and "fraction_bar" in it.reasons for it in items)
 
 
 def test_single_underline_is_not_a_fraction():
@@ -184,7 +184,7 @@ def test_small_inline_span_may_be_a_lost_subscript():
 def test_vector_graphic_over_math_flags_it_but_not_plain_prose():
     math = [span("s(X) = V(X)", 10, 100, width=60)]
     [item] = items_for_graphics(math, [(24.0, 90.0, 70.0, 105.0)])
-    assert item.status is ItemStatus.UNCERTAIN and "vector_graphic" in item.reasons
+    assert item.status is ItemStatus.REQUIRES_VISION and "vector_graphic" in item.reasons
     assert items_for_graphics([span("Bonjour tout le monde ici", 10, 100, width=120)], [(24.0, 90.0, 70.0, 105.0)]) == []
 
 

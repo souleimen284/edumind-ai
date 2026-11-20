@@ -49,3 +49,26 @@ python -m edumind math-extract "data/sample_courses/math_bac technique_book.pdf"
 python -m edumind math-extract "data/sample_courses/math_bac technique_book.pdf" --vision-fallback --sample 5 --max-vision-pages 5
 python scripts/check_embedder_limits.py --course-id <course_id>
 ```
+
+## Reliability redesign (character-level reconstruction)
+Baseline for comparison: commit `4460f51`. Changes are confined to `src/edumind/math/` (M1-M5 untouched).
+
+**Three outcomes** (`ItemStatus`): `reliable` needs positive evidence (`evidence` lists it: glyph order by ink
+extents, no foreign glyph inside, no unresolved bar/graphic); `uncertain` = content may be missing/corrupted;
+`requires_vision` = native extraction cannot rebuild the structure (reasons: private math font, structural
+glyph, fraction/radical bar, unresolved overline, vector graphic, ambiguous limit owner). `PageExtraction.vision_regions`
+holds only the bounding boxes of non-reliable items, so uncertainty stays local.
+
+**Six improvements:** (1) text rebuilt per character (rawdict) instead of per span, interleaved foreign glyphs split
+spans; (2) scripts detected relative to the local base run (size ratio, baseline offset, nearest base, ambiguity check);
+(3) integral/summation bounds grouped (bound size <= 0.6x operator); (4) overlines resolved natively only when the
+bar's ink extent covers whole glyphs exactly, otherwise `overline_unresolved`; arrows (private font) go to vision;
+(5) bounding-box neighbour propagation (`adjacent_uncertain`), orphan glyphs nested in another segment, and a line
+continuing after a fraction/radical part; (6) `In` -> `ln` only with a relation sign and a math argument,
+every change recorded in `normalizations`, original in `raw_text`; ambiguous `In` stays as read and is `uncertain`.
+
+**Existing assertions changed for the three-outcome spec (7):** 4 in `test_math_native.py` and 3 in
+`test_math_native_reliability.py` now expect `REQUIRES_VISION` / "not reliable" where they expected `UNCERTAIN`.
+No safety check was removed.
+
+**Known faithful source artifacts (kept as read):** p292 `R^{2,.}`, p83 gap, p175 stray dot under `+`.

@@ -1,21 +1,24 @@
 """Native (offline, free) math extraction from the PDF text layer.
 
 Principles
-- Never guess. A segment is only turned into LaTeX when every glyph was read from
-  a trustworthy font, scripts are attached to an adjacent base, no stacked
-  structure (fraction bars, big brackets, radicals) is involved, and the result
-  passes LaTeX validation. Everything else is kept as-is, marked uncertain, and
-  the page is flagged ``needs_vision``.
-- Glyphs from MathType/TeX private-encoding fonts are decoded to wrong ASCII by
-  PDF text extraction, so they are replaced by an explicit marker (never kept).
-- ``original_text`` is exactly what the existing PDFLoader would produce so the
-  old and new pipelines can be compared.
+- Never guess. An item is ``reliable`` only with positive evidence that it is complete: every glyph
+  was read from a trustworthy font, scripts are attached to the character on their left, big-operator
+  limits are grouped, bars/arrows/graphics around it are accounted for, no foreign glyph sits inside its
+  extent and the result passes LaTeX validation. Everything else keeps the text as read and is marked
+  ``uncertain`` (something may be missing) or ``requires_vision`` (native cannot rebuild the structure).
+- Layout is rebuilt per character, not per PDF span: a span is split wherever glyphs of another span are
+  interleaved inside it, and reading order follows glyph ink, not span boxes.
+- Glyphs from MathType/TeX private-encoding fonts are decoded to wrong ASCII by PDF text extraction, so
+  they are replaced by an explicit marker (never kept).
+- ``original_text`` is exactly what the existing PDFLoader would produce so the old and new pipelines can
+  be compared; normalizations (``In`` -> ``ln``) keep the text as read in ``MathItem.raw_text``.
 """
 
 from __future__ import annotations
 
 import re
 import statistics
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable, Iterator
@@ -40,13 +43,22 @@ PRIVATE_FONT_RE = re.compile(
     re.IGNORECASE,
 )
 STRUCTURAL = set("⎡⎢⎣⎤⎥⎦⎛⎜⎝⎞⎟⎠⎧⎨⎩⎪⎫⎬⎭⌠⌡⎰⎱⎲⎳√")
+DELIMITERS = set("()[]{}|‖⟨⟩") | set("⎡⎢⎣⎤⎥⎦⎛⎜⎝⎞⎟⎠⎧⎨⎩⎪⎫⎬⎭")
+BIG_OPERATORS = ("∫", "∑", "∏")
 MATH_CHARS = set("∫∑∏∞≤≥≠≈∈∉⊂⊃⊆⊇∪∩∀∃→↦⇒⇔±×÷∂∆∇−·∅") | set(
     "αβγδεζηθικλμνξπρσςτυφχψωΓΔΘΛΞΠΣΦΨΩℝℕℤℚℂ"
 )
-PRIVATE_USE_RE = re.compile(r"[-�]")
+PRIVATE_USE_RE = re.compile("[\ue000-\uf8ff\ufffd]")
 PROSE_WORD_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]{3,}")
 MATH_WORDS = {"sin", "cos", "tan", "cot", "log", "exp", "lim", "max", "min", "sup", "inf", "det", "dim", "ker", "deg", "mod", "arg", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh"}
 FRENCH_SHORT = {"et", "ou", "de", "du", "si", "un", "une", "le", "la", "les", "en", "au", "ni", "où", "par", "sur", "que", "pour", "dans", "avec", "est", "sont", "tel", "telle"}
+
+# Reasons meaning "the native layer cannot rebuild this structure" -> requires_vision.
+# Everything else that blocks `reliable` only means "something may be missing" -> uncertain.
+VISION_REASONS = {
+    "private_math_font", "structural_glyph", "private_use_glyph", "fraction_bar", "overline_glyph",
+    "overline_unresolved", "radical_bar", "vector_graphic", "ambiguous_limit_owner",
+}
 
 LATEX_SYMBOLS = {
     "−": "-", "–": "-", "×": r"\times ", "·": r"\cdot ", "÷": r"\div ", "±": r"\pm ",
@@ -81,6 +93,7 @@ class Span:
     baseline: float
     ix0: float | None = None  # ink extent: first/last non-space glyph (spans often carry padding spaces)
     ix1: float | None = None
+    glyphs: tuple[tuple[str, float, float], ...] | None = None  # (char, x0, x1) of every non-space glyph
 
     @property
     def ink_x0(self) -> float:
@@ -110,6 +123,7 @@ class Element:
     span: Span
     script: str | None = None  # None (base) | "sup" | "sub"
     small_inline: bool = False  # short small-font span left on the baseline (could be a lost script)
+    base: Span | None = None  # the base glyph run this script belongs to
 
 
 @dataclass
@@ -118,6 +132,7 @@ class Segment:
     orphan: bool = False
     reasons: set[str] = field(default_factory=set)
     soft_reasons: set[str] = field(default_factory=set)  # only matter if the segment is mathematical
+    overlines: list[tuple[Span, int, int]] = field(default_factory=list)  # (span, first ink glyph, end) under a bar
 
     @property
     def x0(self) -> float:
@@ -161,6 +176,71 @@ def _weighted_body_size(spans: list[Span]) -> float:
     return statistics.median(sizes)
 
 
+# --------------------------------------------------------------------------- script attachment
+def _is_enlarged(base: Span, body: float) -> bool:
+    """Big operators and enlarged brackets: their scripts are far smaller than they are, while the
+    full-size content standing next to them (integrand, '+' after a bracket) is not a script."""
+    text = base.text.strip()
+    return text in BIG_OPERATORS or (bool(text) and set(text) <= DELIMITERS and base.size > 1.2 * body)
+
+
+def _attach_scripts(spans: list[Span], body: float) -> dict[int, tuple[str, int, bool]]:
+    """Decide, relative to the *local* base glyph run (not the page body size), which spans are scripts.
+
+    Returns ``{span index: (kind, root base index, ambiguous_owner)}``. A script is smaller than its base,
+    sits right after it and is shifted off its baseline; consecutive script glyphs (``k = n``) continue a run
+    so that big-operator limits are grouped as one unit.
+    """
+    order = sorted(range(len(spans)), key=lambda i: (-spans[i].size, spans[i].ink_x0))
+    attached: dict[int, tuple[str, int, bool]] = {}
+    done: list[int] = []
+    for i in order:
+        s = spans[i]
+        if len(s.text.strip()) > 12:
+            done.append(i)
+            continue
+        cands: list[tuple[float, str, int, bool]] = []  # (dist, kind, root, is_stacked)
+        for j in done:
+            b = spans[j]
+            gap = s.ink_x0 - b.ink_x1
+            if j in attached:  # continuation of a script run (same size/baseline, contiguous)
+                kind, root, _ = attached[j]
+                if (
+                    abs(s.baseline - b.baseline) < 0.2 * s.size
+                    and -1.0 <= gap <= 0.5 * s.size
+                    and 0.7 * b.size <= s.size <= 1.15 * b.size
+                ):
+                    cands.append((abs(gap), kind, root, False))
+                continue
+            is_op = b.text.strip() in BIG_OPERATORS
+            if not b.text.strip() or s.size > (0.6 if _is_enlarged(b, body) else 0.93) * b.size:
+                continue
+            dy = s.baseline - b.baseline
+            min_dy = (0.1 if is_op else 0.2) * b.size
+            if min_dy <= abs(dy) <= 0.95 * b.size and -0.3 * b.size <= gap <= 0.6 * b.size:
+                cands.append((abs(gap) + abs(dy), "sup" if dy < 0 else "sub", j, False))
+            elif (
+                b.text.strip() in ("∑", "∏")
+                and b.x0 - 3 <= (s.x0 + s.x1) / 2 <= b.x1 + 3
+                and 0.25 * b.size <= abs(dy) <= 1.6 * b.size
+            ):  # limits stacked above/below a big operator
+                cands.append((abs(dy) / 10, "sup" if dy < 0 else "sub", j, True))
+        if cands:
+            cands.sort(key=lambda c: c[0])
+            best = cands[0]
+            ambiguous = (
+                best[3]
+                and len(cands) > 1
+                and cands[1][3]
+                and cands[1][2] != best[2]
+                and cands[1][0] < 1.4 * max(best[0], 1e-6)
+            )
+            attached[i] = (best[1], best[2], ambiguous)
+        done.append(i)
+    return attached
+
+
+# --------------------------------------------------------------------------- segments
 def build_segments(
     spans: list[Span],
     bars: list[tuple[float, float, float]] | None = None,
@@ -171,8 +251,10 @@ def build_segments(
     if not spans:
         return []
     body = _weighted_body_size(spans)
-    small = [s for s in spans if s.size < 0.82 * body]
-    bases = [s for s in spans if s.size >= 0.82 * body]
+    attached = _attach_scripts(spans, body)
+    roots = {root for _, root, _ in attached.values()}
+    small = [s for i, s in enumerate(spans) if i not in attached and s.size < 0.82 * body and i not in roots]
+    bases = [s for i, s in enumerate(spans) if i not in attached and (s.size >= 0.82 * body or i in roots)]
 
     rows: list[list[Element]] = []
     for s in sorted(bases, key=lambda t: (t.baseline, t.x0)):
@@ -184,40 +266,39 @@ def build_segments(
         else:
             rows.append([Element(s)])
 
+    row_of: dict[int, list[Element]] = {}
+    for row in rows:
+        for e in row:
+            row_of[id(e.span)] = row
+    ambiguous_owner: set[int] = set()
+    for i, (kind, root, amb) in sorted(attached.items(), key=lambda kv: spans[kv[0]].ink_x0):
+        row = row_of.get(id(spans[root]))
+        element = Element(spans[i], kind, base=spans[root])
+        if row is None:
+            rows.append([element])
+            continue
+        row.append(element)
+        if amb:
+            ambiguous_owner.add(id(spans[i]))
+
     orphans: list[Span] = []
     for sc in sorted(small, key=lambda t: (t.baseline, t.x0)):
-        best: tuple[float, list[Element], str] | None = None
         same_baseline_row: list[Element] | None = None
         for row in rows:
             for e in row:
                 b = e.span
                 dy = sc.baseline - b.baseline
                 gap = sc.ink_x0 - b.ink_x1
-                if abs(dy) < 0.2 * b.size and -2.0 <= gap <= 3.0 * b.size:
+                if e.script is None and abs(dy) < 0.2 * b.size and -2.0 <= gap <= 3.0 * b.size:
                     same_baseline_row = row
-                min_dy = (0.1 if b.text.strip() in ("∫", "∑", "∏") else 0.2) * b.size
-                if min_dy <= abs(dy) <= 0.95 * b.size and -0.3 * b.size <= gap <= 0.6 * b.size:
-                    dist = abs(gap) + abs(dy)
-                    if best is None or dist < best[0]:
-                        best = (dist, row, "sup" if dy < 0 else "sub")
-                elif (
-                    b.text.strip() in ("∑", "∏")
-                    and b.x0 - 3 <= (sc.x0 + sc.x1) / 2 <= b.x1 + 3
-                    and 0.25 * b.size <= abs(dy) <= 1.6 * b.size
-                ):  # limits stacked above/below a big operator
-                    dist = abs(dy) / 10
-                    if best is None or dist < best[0]:
-                        best = (dist, row, "sup" if dy < 0 else "sub")
-        if best is not None:
-            best[1].append(Element(sc, best[2]))
-        elif same_baseline_row is not None:
+        if same_baseline_row is not None:
             same_baseline_row.append(Element(sc, small_inline=len(sc.text.strip()) <= 3))
         else:
             orphans.append(sc)
 
     segments: list[Segment] = []
     for row in rows:
-        ordered = sorted(row, key=lambda e: (e.span.x0, e.script is not None))
+        ordered = sorted(row, key=lambda e: (e.span.ink_x0, e.script is not None))
         current: list[Element] = []
         for el in ordered:
             if current:
@@ -234,12 +315,45 @@ def build_segments(
             seg.orphan = True
         segments.append(seg)
 
+    _flag_nested_glyphs(segments)
     for seg in segments:
         _annotate(seg)
+        if any(id(e.span) in ambiguous_owner for e in seg.elements):
+            seg.reasons.add("ambiguous_limit_owner")
+    consumed = _resolve_bars(segments, bars or [], graphics or [], body)
     _mark_fractions(segments, bars or [])
-    _mark_graphics(segments, bars or [], graphics or [])
+    _mark_graphics(segments, bars or [], graphics or [], consumed)
     segments.sort(key=lambda g: (round(g.baseline / (0.5 * body)), g.x0))
     return segments
+
+
+def _ink_text(seg: Segment) -> str:
+    return "".join(e.span.text.strip() for e in seg.elements)
+
+
+def _flag_nested_glyphs(segments: list[Segment]) -> None:
+    """A short glyph run that sits *inside* another segment's extent but was not attached to it is a lost
+    script / accent / bracket of that segment: it becomes an orphan and its host is flagged."""
+    for g in segments:
+        if len(g.elements) != 1 or g.elements[0].script is not None:
+            continue
+        sp = g.elements[0].span
+        ink = sp.text.strip()
+        if not ink or len(ink) > 3:
+            continue
+        for h in segments:
+            if h is g:
+                continue
+            size = h.size
+            if g.ink_x0 < h.ink_x0 - 0.15 * size or g.ink_x1 > h.ink_x1 + 0.15 * size:
+                continue
+            overlap = min(g.y1, h.y1) - max(g.y0, h.y0)
+            if overlap < 0.3 * min(g.y1 - g.y0, h.y1 - h.y0):
+                continue
+            if abs(g.baseline - h.baseline) < 0.15 * min(g.size, size):
+                continue  # same text row: a neighbour, not something hiding inside
+            g.orphan = True
+            h.reasons.add("foreign_glyph_inside")
 
 
 def _annotate(seg: Segment) -> None:
@@ -252,8 +366,8 @@ def _annotate(seg: Segment) -> None:
             seg.reasons.add("private_use_glyph")
     if seg.orphan:
         seg.reasons.add("orphan_script")
-    if all(set(e.span.text.strip()) <= set("_\u203e\u00af\u02c9\u2015\u2500-") and e.span.text.strip() for e in seg.elements) and any(
-        c in "_\u203e\u00af\u02c9" for e in seg.elements for c in e.span.text
+    if all(set(e.span.text.strip()) <= set("_‾¯ˉ―─-") and e.span.text.strip() for e in seg.elements) and any(
+        c in "_‾¯ˉ" for e in seg.elements for c in e.span.text
     ):
         seg.reasons.add("overline_glyph")  # conjugate / segment / vector bar written as a text glyph
     if any(re.search(r" {3,}", e.span.text) for e in seg.elements):
@@ -267,18 +381,104 @@ def _annotate(seg: Segment) -> None:
             break
 
 
+# --------------------------------------------------------------------------- bars (overlines, fractions)
+def _short_spans_above(segments: list[Segment], bx0: float, bx1: float, by: float) -> bool:
+    for seg in segments:
+        for e in seg.elements:
+            sp = e.span
+            if len(sp.text.strip()) > 25:
+                continue
+            overlap = min(bx1, sp.ink_x1) - max(bx0, sp.ink_x0)
+            if overlap < 0.5 * min(bx1 - bx0, max(sp.ink_x1 - sp.ink_x0, 0.1)):
+                continue
+            if -1.0 <= by - sp.y1 <= 0.8 * max(sp.size, 8.0):
+                return True
+    return False
+
+
+def _resolve_bars(
+    segments: list[Segment],
+    bars: list[tuple[float, float, float]],
+    graphics: list[tuple[float, float, float, float]],
+    body: float,
+) -> set[int]:
+    """Associate thin strokes drawn above glyphs with those glyphs (overline / conjugate / segment bar).
+
+    Evaluated per glyph run and per glyph ink extent, never against the segment bbox (tall brackets would
+    swallow the bar). Rebuilt natively only when exactly one run is covered, every covered glyph is fully
+    under the bar, no glyph is half covered and the bar ends line up with the glyph edges. Anything else is
+    flagged (``overline_unresolved`` / ``radical_bar``) instead of guessed. Returns consumed bar indices.
+    """
+    consumed: set[int] = set()
+    for bi, (bx0, bx1, by) in enumerate(bars):
+        width = bx1 - bx0
+        if width < 2.5 or width > 8 * body:
+            continue
+        hits: list[tuple[Segment, Element]] = []
+        for seg in segments:
+            for e in seg.elements:
+                sp = e.span
+                overlap = min(bx1, sp.ink_x1) - max(bx0, sp.ink_x0)
+                if overlap < 0.3 * min(width, max(sp.ink_x1 - sp.ink_x0, 0.1)):
+                    continue
+                if 0.45 * sp.size <= sp.baseline - by <= 1.7 * sp.size:
+                    hits.append((seg, e))
+        if not hits:
+            continue
+        if _short_spans_above(segments, bx0, bx1, by):
+            continue  # numerator above the bar: a fraction, handled by _mark_fractions
+        consumed.add(bi)
+        size = max(e.span.size for _, e in hits)
+        if any(gx1 >= bx0 - 0.7 * size and gx1 <= bx0 + 0.4 * size and gy0 <= by + 1.5 and gy1 >= by - 1.5
+               for gx0, gy0, gx1, gy1 in graphics) or any(
+            "√" in e.span.text for _, e in hits
+        ):
+            for seg, _ in hits:
+                seg.reasons.add("radical_bar")
+            continue
+        spans = {id(e.span): (seg, e) for seg, e in hits}
+        resolved = False
+        if len(spans) == 1:
+            seg, e = next(iter(spans.values()))
+            sp = e.span
+            if e.script is None and sp.glyphs and not sp.is_private:
+                covered: list[int] = []
+                partial = False
+                for k, (_, gx0, gx1) in enumerate(sp.glyphs):
+                    frac = (min(bx1, gx1) - max(bx0, gx0)) / max(gx1 - gx0, 0.1)
+                    if frac >= 0.85:
+                        covered.append(k)
+                    elif frac > 0.15:
+                        partial = True
+                if covered and not partial and covered == list(range(covered[0], covered[-1] + 1)):
+                    first, last = sp.glyphs[covered[0]], sp.glyphs[covered[-1]]
+                    if abs(bx0 - first[1]) <= 0.2 * sp.size and abs(bx1 - last[2]) <= 0.2 * sp.size:
+                        seg.overlines.append((sp, covered[0], covered[-1] + 1))
+                        resolved = True
+        if resolved:
+            continue
+        tight = width <= 3 * size
+        for seg, _ in hits:
+            (seg.reasons if tight else seg.soft_reasons).add("overline_unresolved" if tight else "bar_adjacent")
+    return consumed
+
+
 def _mark_graphics(
     segments: list[Segment],
     bars: list[tuple[float, float, float]],
     graphics: list[tuple[float, float, float, float]],
+    consumed: set[int] | None = None,
 ) -> None:
     """Vector drawings touching a segment may hide radicals, overlines, arrows or braces."""
+    consumed = consumed or set()
     for seg in segments:
         for gx0, gy0, gx1, gy1 in graphics:
             if gx0 <= seg.x1 + 2 and gx1 >= seg.x0 - 2 and gy0 <= seg.y1 + 2 and gy1 >= seg.y0 - 2:
                 seg.soft_reasons.add("vector_graphic")
                 break
-        for bx0, bx1, by in bars:
+        for bi, (bx0, bx1, by) in enumerate(bars):
+            if bi in consumed:
+                continue
             overlap = min(bx1, seg.x1) - max(bx0, seg.x0)
             if overlap >= 0.5 * min(bx1 - bx0, seg.x1 - seg.x0) and (
                 -1.0 <= seg.y0 - by <= 0.5 * seg.size or -1.0 <= by - seg.y1 <= 0.5 * seg.size
@@ -311,40 +511,76 @@ def _mark_fractions(segments: list[Segment], bars: list[tuple[float, float, floa
                 seg.reasons.add("fraction_bar")
 
 
+# --------------------------------------------------------------------------- neighbours -> items
+def _same_row_fraction_part(seg: Segment, other: Segment) -> bool:
+    """``seg`` continues on the line of a fraction / radical part: ``; a = 1`` after ``f : x -> (2x-3)/(x+4)``."""
+    if not ({"fraction_bar", "radical_bar"} & set(other.reasons)):
+        return False
+    overlap = min(seg.y1, other.y1) - max(seg.y0, other.y0)
+    if overlap < 0.2 * min(seg.y1 - seg.y0, other.y1 - other.y0):
+        return False
+    gap_x = max(other.ink_x0 - seg.ink_x1, seg.ink_x0 - other.ink_x1, 0.0)
+    return gap_x <= 3.0 * seg.size
+
+
 def _adjacent(seg: Segment, other: Segment) -> bool:
-    """``other`` sits on, directly above or directly below ``seg`` (horizontal overlap + vertical proximity)."""
+    """``other`` touches ``seg``: horizontal overlap and boxes that overlap or nearly touch vertically.
+
+    Box-gap based (not a centre-point test, which missed real neighbours by a fraction of a point). Ordinary
+    consecutive text lines (gap about 0.2 em) are not neighbours, so uncertainty stays local.
+    """
+    if _same_row_fraction_part(seg, other):
+        return True
     if other.ink_x1 < seg.ink_x0 - 0.3 * seg.size or other.ink_x0 > seg.ink_x1 + 0.3 * seg.size:
         return False
-    center = (other.y0 + other.y1) / 2
-    return seg.y0 - 0.6 * seg.size <= center <= seg.y1 + 0.6 * seg.size
+    gap = max(other.y0 - seg.y1, seg.y0 - other.y1, 0.0)
+    # script/accent-like neighbours (clearly smaller glyphs, or a very short run such as a lone arrow or bar
+    # glyph) float up to ~0.6 em away from what they belong to. A long full-size neighbour is a different text
+    # line: it only matters when the boxes genuinely overlap, never because the leading is tight.
+    accent_like = other.size < 0.82 * seg.size or len(_ink_text(other)) <= 3
+    if gap <= (0.6 if accent_like else 0.0) * seg.size:
+        return True
+    # an arrow/accent/bracket glyph (private font or structural) clustered into the neighbouring line
+    for e in other.elements:
+        sp = e.span
+        if not (sp.is_private or any(c in STRUCTURAL for c in sp.text)):
+            continue
+        if sp.ink_x1 < seg.ink_x0 - 0.3 * seg.size or sp.ink_x0 > seg.ink_x1 + 0.3 * seg.size:
+            continue
+        span_gap = max(sp.y0 - seg.y1, seg.y0 - sp.y1, 0.0)
+        if span_gap <= (0.6 if sp.size < 0.82 * seg.size else 0.15) * seg.size:
+            return True
+    return False
 
 
 def items_from_segments(segments: list[Segment], page_number: int) -> list[MathItem]:
-    """Build items, then downgrade any reliable item that has an uncertain neighbour.
+    """Build items, then downgrade any reliable item that has a non-reliable neighbour.
 
-    A neighbour that is uncertain (orphan script, private glyph, overline, fraction part,
+    A neighbour that is not reliable (orphan script, private glyph, overline, fraction part,
     incomplete integral...) sitting on or right next to a segment may belong to its formula,
     so that segment is not trustworthy either. Prefer flagging over an incomplete formula.
     """
     pairs = [(seg, segment_to_item(seg, page_number)) for seg in segments]
-    uncertain = [seg for seg, it in pairs if it is not None and it.status is ItemStatus.UNCERTAIN]
+    flagged = [seg for seg, it in pairs if it is not None and it.status is not ItemStatus.RELIABLE]
     out: list[MathItem] = []
     for seg, item in pairs:
         if item is None:
             continue
-        if any(_adjacent(seg, other) for other in uncertain if other is not seg):
+        if any(_adjacent(seg, other) for other in flagged if other is not seg):
             item = replace(
                 item,
-                status=ItemStatus.UNCERTAIN,
+                status=item.status if item.status is not ItemStatus.RELIABLE else ItemStatus.UNCERTAIN,
                 latex=None,
                 latex_valid=None,
                 validation_errors=(),
+                evidence=(),
                 reasons=tuple(sorted(set(item.reasons) | {"adjacent_uncertain"})),
             )
         out.append(item)
     return out
 
 
+# --------------------------------------------------------------------------- rendering
 def _join(parts: list[tuple[str, float, float]], size: float) -> str:
     out = ""
     prev_x1: float | None = None
@@ -356,48 +592,150 @@ def _join(parts: list[tuple[str, float, float]], size: float) -> str:
     return out
 
 
-def _render(seg: Segment, convert) -> tuple[str, list[str]]:
-    """Join elements in reading order; consecutive scripts become one _{..}^{..} group."""
+def _span_text(sp: Span, ranges: list[tuple[int, int]], conv) -> tuple[str, list[str]]:
+    """Convert a span glyph by glyph; glyph ranges under an overline are wrapped in ``\\overline{..}``."""
+    starts = {r[0] for r in ranges}
+    ends = {r[1] for r in ranges}
     problems: list[str] = []
+    pieces: list[str] = []
+    k = 0
+    for ch in sp.text.strip():
+        if ch.isspace():
+            pieces.append(" ")
+            continue
+        if k in starts:
+            pieces.append(r"\overline{")
+        text, bad = conv(ch)
+        problems.extend(bad)
+        pieces.append(text)
+        k += 1
+        if k in ends:
+            pieces.append("}")
+    return "".join(pieces), problems
+
+
+def _render(seg: Segment, convert) -> tuple[str, list[str]]:
+    """Join glyph runs in reading order (by ink); every script follows its own base as _{..}^{..}."""
+    problems: list[str] = []
+    ranges: dict[int, list[tuple[int, int]]] = {}
+    for sp, i0, i1 in seg.overlines:
+        ranges.setdefault(id(sp), []).append((i0, i1))
+    base_ids = {id(e.span) for e in seg.elements if e.script is None}
+    scripts_of: dict[int, list[Element]] = {}
+    loose: list[Element] = []
+    for e in seg.elements:
+        if e.script:
+            if e.base is not None and id(e.base) in base_ids:
+                scripts_of.setdefault(id(e.base), []).append(e)
+            else:
+                loose.append(e)
+
+    def script_text(items: list[Element], kind: str) -> str:
+        text = ""
+        for s in sorted((i for i in items if i.script == kind), key=lambda i: i.span.ink_x0):
+            t, bad = convert(s.span, ranges.get(id(s.span), []))
+            problems.extend(bad)
+            text += t
+        return text
+
     out = ""
     prev_x1: float | None = None
-    run = {"sub": "", "sup": ""}
+    pending = {"sub": "", "sup": ""}
 
     def flush() -> None:
         nonlocal out
-        if run["sub"]:
-            out += "_{" + run["sub"] + "}"
-        if run["sup"]:
-            out += "^{" + run["sup"] + "}"
-        run["sub"] = run["sup"] = ""
+        if pending["sub"]:
+            out += "_{" + pending["sub"] + "}"
+        if pending["sup"]:
+            out += "^{" + pending["sup"] + "}"
+        pending["sub"] = pending["sup"] = ""
 
-    for e in sorted(seg.elements, key=lambda e: (e.span.x0, e.script is not None)):
-        text, bad = convert(e.span)
+    units = [(e.span.ink_x0, 0, e) for e in seg.elements if e.script is None]
+    units += [(e.span.ink_x0, 1, e) for e in loose]
+    for _, is_loose, e in sorted(units, key=lambda u: (u[0], u[1])):
+        text, bad = convert(e.span, ranges.get(id(e.span), []))
         problems.extend(bad)
-        if e.script:
-            run[e.script] += text
+        if is_loose:
+            pending[e.script] += text
             prev_x1 = e.span.ink_x1
             continue
         flush()
         if prev_x1 is not None and e.span.ink_x0 - prev_x1 > 0.12 * seg.size and not out.endswith(" "):
             out += " "
         out += text
-        prev_x1 = e.span.ink_x1
+        end = e.span.ink_x1
+        mine = scripts_of.get(id(e.span), [])
+        sub, sup = script_text(mine, "sub"), script_text(mine, "sup")
+        if sub:
+            out += "_{" + sub + "}"
+        if sup:
+            out += "^{" + sup + "}"
+        end = max([end] + [s.span.ink_x1 for s in mine])
+        prev_x1 = end
     flush()
     return re.sub(r"\s+", " ", out).strip(), problems
 
 
+def _text_conv(sp: Span, ranges: list[tuple[int, int]]) -> tuple[str, list[str]]:
+    if sp.is_private:
+        return UNKNOWN_MARK, []
+    return _span_text(sp, ranges, lambda ch: (ch, []))
+
+
+def _latex_conv(sp: Span, ranges: list[tuple[int, int]]) -> tuple[str, list[str]]:
+    return _span_text(sp, ranges, _to_latex_text)
+
+
 def segment_text(seg: Segment) -> str:
-    """Readable text with scripts shown as _{..}/^{..} and private-font glyphs masked."""
-    text, _ = _render(seg, lambda sp: (UNKNOWN_MARK if sp.is_private else sp.text.strip(), []))
+    """Readable text with scripts shown as _{..}/^{..} and private-font glyphs masked (as read, not normalized)."""
+    text, _ = _render(seg, _text_conv)
     return text
+
+
+# --------------------------------------------------------------------------- ln / In
+_IN_ANY = re.compile(
+    r"(?<![A-Za-zÀ-ÿ])In(?![A-Za-zÀ-ÿ])|(?<![A-Za-zÀ-ÿ])In(?=[a-z](?![A-Za-zÀ-ÿ]))"
+)
+_IN_ARGUMENT = re.compile(r"\s*(\(|\d|\^|[a-z](?![A-Za-zÀ-ÿ]))")
+_RELATION = re.compile(r"[=<>≤≥⇔⇒]")
+
+
+def normalize_ln(text: str) -> tuple[str, tuple[str, ...], bool]:
+    """Read a capital-I + n token as the logarithm ``ln`` only with strong contextual evidence.
+
+    In Arial, capital I and lowercase l are the same glyph, so geometry cannot decide. Evidence required for
+    each occurrence: a relation sign (=, <, >, ...) in the same expression AND a mathematical argument right
+    after the token (parenthesis, digit, exponent or a single variable letter). ``In`` is not a French word.
+    Every occurrence without that evidence stays as read and makes the item uncertain (ambiguous=True).
+    Returns (text, normalizations, ambiguous); the caller keeps the text as read.
+    """
+    if "In" not in text:
+        return text, (), False
+    context = bool(_RELATION.search(text))
+    out: list[str] = []
+    norms: list[str] = []
+    last = 0
+    ambiguous = False
+    for m in _IN_ANY.finditer(text):
+        if context and _IN_ARGUMENT.match(text[m.end():]):
+            out.append(text[last:m.start()])
+            out.append("ln")
+            last = m.end()
+            norms.append(f"In->ln@{m.start()}")
+        else:
+            ambiguous = True
+    out.append(text[last:])
+    return "".join(out), tuple(norms), ambiguous
 
 
 def segment_latex(seg: Segment) -> tuple[str | None, list[str]]:
     """Convert a trusted segment to LaTeX, or return (None, reasons) when unsure."""
-    out, problems = _render(seg, lambda sp: _to_latex_text(sp.text.strip()))
+    out, problems = _render(seg, _latex_conv)
     if problems:
         return None, sorted(set(problems))
+    out, _, ambiguous = normalize_ln(out)
+    if ambiguous:
+        return None, ["ln_in_ambiguous"]
     return FUNCTION_NAMES.sub(lambda m: "\\" + m.group(1), out), []
 
 
@@ -418,6 +756,7 @@ def _to_latex_text(text: str) -> tuple[str, list[str]]:
     return "".join(out), bad
 
 
+# --------------------------------------------------------------------------- item classification
 def _math_signal(seg: Segment, text: str) -> bool:
     if any(e.script for e in seg.elements) or seg.reasons:
         return True
@@ -452,6 +791,9 @@ def _integrity_reasons(seg: Segment, text: str, formula_like: bool) -> set[str]:
         reasons.add("double_operator")
     if re.search(r"∫(_\{[^{}]*\})?(\^\{[^{}]*\})?\s*(d[a-zA-Z]\b|[;,.:]|$)", t):
         reasons.add("missing_integrand")
+    for m in re.finditer(r"∫(_\{[^{}]*\})?(\^\{[^{}]*\})?", t):
+        if (m.group(1) is None) != (m.group(2) is None):
+            reasons.add("incomplete_limits")  # a definite integral needs both bounds
     body = re.sub(r"^\s*\w{1,2}\)\s*", "", t)  # drop list markers such as "2)"
     if re.search(r"(?<![A-Za-zÀ-ÿ])[A-Za-z]\s+\d|[}\)]\s+\d", body):
         reasons.add("missing_operator")  # e.g. "x^{2} 4 x": the sign between the terms is not in the text layer
@@ -465,12 +807,23 @@ def _integrity_reasons(seg: Segment, text: str, formula_like: bool) -> set[str]:
     return reasons
 
 
+def _status_for(reasons: set[str]) -> ItemStatus:
+    if not reasons:
+        return ItemStatus.RELIABLE
+    if any(r.split(":")[0] in VISION_REASONS for r in reasons):
+        return ItemStatus.REQUIRES_VISION
+    return ItemStatus.UNCERTAIN
+
+
 def segment_to_item(seg: Segment, page_number: int) -> MathItem | None:
-    text = segment_text(seg)
-    if not _math_signal(seg, text):
+    raw = segment_text(seg)
+    if not _math_signal(seg, raw):
         return None
+    text, normalizations, ln_ambiguous = normalize_ln(raw)
     prose = _prose_words(text)
     reasons = set(seg.reasons) | seg.soft_reasons
+    if ln_ambiguous:
+        reasons.add("ln_in_ambiguous")
     reasons |= _integrity_reasons(seg, text, formula_like=not prose)
     plain = re.sub(r"[\^_{}]", "", text)
     if prose:
@@ -481,7 +834,7 @@ def segment_to_item(seg: Segment, page_number: int) -> MathItem | None:
         kind = "formula"
     has_signal_only_in_prose = (
         kind == "mixed" and not reasons and not any(e.script for e in seg.elements)
-        and not any(c in MATH_CHARS for c in text)
+        and not any(c in MATH_CHARS for c in text) and not seg.overlines
     )
     if has_signal_only_in_prose:
         return None  # ordinary sentence containing "=" – not worth an item
@@ -499,10 +852,24 @@ def segment_to_item(seg: Segment, page_number: int) -> MathItem | None:
             if not result.valid:
                 reasons.add("latex_invalid")
                 latex = None
-    status = ItemStatus.UNCERTAIN if reasons else ItemStatus.RELIABLE
+    status = _status_for(reasons)
     if status is ItemStatus.RELIABLE and kind == "formula" and latex is None:
         status = ItemStatus.UNCERTAIN
         reasons.add("no_latex")
+    evidence: tuple[str, ...] = ()
+    if status is ItemStatus.RELIABLE:
+        found = ["glyph_order_by_ink", "no_foreign_glyph_inside", "no_unresolved_bar_or_graphic"]
+        if any(e.script for e in seg.elements):
+            found.append("scripts_attached_to_left_glyph")
+        if re.search(r"[∫∑∏]", text):
+            found.append("operator_limits_grouped")
+        if seg.overlines:
+            found.append("overline_resolved_from_glyph_extents")
+        if normalizations:
+            found.append("ln_context_evidence")
+        if latex_valid:
+            found.append("latex_valid")
+        evidence = tuple(found)
     bbox = (round(seg.x0, 1), round(seg.y0, 1), round(seg.x1, 1), round(seg.y1, 1))
     return MathItem(
         page_number=page_number,
@@ -515,26 +882,69 @@ def segment_to_item(seg: Segment, page_number: int) -> MathItem | None:
         bbox=bbox,
         latex_valid=latex_valid,
         validation_errors=errors,
+        raw_text=raw if normalizations else None,
+        normalizations=normalizations,
+        evidence=evidence,
     )
 
 
+# --------------------------------------------------------------------------- page access
 def page_spans(page) -> list[Span]:
-    spans: list[Span] = []
+    """Page spans rebuilt at glyph level: a PDF span is split wherever glyphs of another span are
+    interleaved inside it (PDF writers batch same-font glyphs into one run regardless of position)."""
+    raw: list[tuple[dict, list[dict]]] = []
     for block in page.get_text("rawdict").get("blocks", []):
         if block.get("type") != 0:
             continue
         for line in block.get("lines", []):
             for sp in line.get("spans", []):
                 chars = sp.get("chars", [])
-                text = "".join(c["c"] for c in chars)
-                ink = [c for c in chars if c["c"].strip()]
-                x0, y0, x1, y1 = sp["bbox"]
-                spans.append(
-                    Span(
-                        text, sp["font"], float(sp["size"]), x0, y0, x1, y1, float(sp["origin"][1]),
-                        ink[0]["bbox"][0] if ink else x0, ink[-1]["bbox"][2] if ink else x1,
-                    )
+                if chars:
+                    raw.append((sp, chars))
+    ink: list[tuple[float, float, float, int]] = []
+    for ri, (_, chars) in enumerate(raw):
+        for c in chars:
+            if c["c"].strip():
+                b = c["bbox"]
+                ink.append(((b[0] + b[2]) / 2, b[1], b[3], ri))
+    ink.sort()
+    xs = [t[0] for t in ink]
+
+    spans: list[Span] = []
+    for ri, (sp, chars) in enumerate(raw):
+        sx0, sy0, sx1, sy1 = sp["bbox"]
+        ink_idx = [i for i, c in enumerate(chars) if c["c"].strip()]
+        cut_after: set[int] = set()
+        for a, b in zip(ink_idx, ink_idx[1:]):
+            ab, bb = chars[a]["bbox"], chars[b]["bbox"]
+            lo = bisect_right(xs, (ab[0] + ab[2]) / 2)
+            hi = bisect_left(xs, (bb[0] + bb[2]) / 2)
+            for t in ink[lo:hi]:
+                if t[3] == ri:
+                    continue
+                if min(t[2], sy1) - max(t[1], sy0) >= 0.3 * min(t[2] - t[1], sy1 - sy0):
+                    cut_after.add(a)
+                    break
+        runs: list[tuple[int, int]] = []
+        start = 0
+        for i in range(len(chars)):
+            if i in cut_after:
+                runs.append((start, i + 1))
+                start = i + 1
+        runs.append((start, len(chars)))
+        whole = len(runs) == 1
+        for start, end in runs:
+            part = chars[start:end]
+            glyphs = tuple((c["c"], c["bbox"][0], c["bbox"][2]) for c in part if c["c"].strip())
+            if not glyphs:
+                continue
+            spans.append(
+                Span(
+                    "".join(c["c"] for c in part), sp["font"], float(sp["size"]),
+                    sx0 if whole else part[0]["bbox"][0], sy0, sx1 if whole else part[-1]["bbox"][2], sy1,
+                    float(sp["origin"][1]), glyphs[0][1], glyphs[-1][2], glyphs,
                 )
+            )
     return spans
 
 
@@ -597,10 +1007,10 @@ class NativeExtractor(FormulaExtractor):
             return PageExtraction(number, filename, self.name, PageStatus.CLEAN, original, "", reasons=["empty_page"])
         items = items_from_segments(segments, number)
         text = "\n".join(segment_text(s) for s in segments)
-        uncertain = [it for it in items if it.status is ItemStatus.UNCERTAIN]
-        for it in uncertain:
+        flagged = [it for it in items if it.status is not ItemStatus.RELIABLE]
+        for it in flagged:
             reasons.extend(r.split(":")[0] if r.startswith(("unmapped_symbol", "native_error")) else r for r in it.reasons)
-        if uncertain:
+        if flagged:
             status = PageStatus.NEEDS_VISION
         elif items:
             status = PageStatus.NATIVE_OK
@@ -611,4 +1021,5 @@ class NativeExtractor(FormulaExtractor):
             number, filename, self.name, status, original, text, items,
             reasons=sorted(set(reasons)) + info,
             usage={"spans": len(spans), "bars": len(bars)},
+            vision_regions=[it.bbox for it in flagged if it.bbox],
         )

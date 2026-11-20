@@ -117,7 +117,8 @@ def fraction_integral_spans():
 
 def test_integral_with_missing_fraction_integrand_is_uncertain():
     found = items(fraction_integral_spans(), bars=[(75.5, 133.2, 185.2)])
-    assert found and all(it.status is ItemStatus.UNCERTAIN for it in found)
+    assert found and all(it.status is not ItemStatus.RELIABLE for it in found)
+    assert any(it.status is ItemStatus.REQUIRES_VISION and "fraction_bar" in it.reasons for it in found)
     assert reliable_texts(found) == []
     assert not any(it.latex for it in found)
 
@@ -143,7 +144,7 @@ def test_pi_over_two_as_integral_bound_is_not_returned_as_pi2():
         sp("sin 2x dx", 78.0, 125.0, 189.0, y0=179.8, y1=191.8),
     ]
     found = items(spans, bars=[(68.5, 75.5, 179.4)])
-    assert found and all(it.status is ItemStatus.UNCERTAIN for it in found)
+    assert found and all(it.status is not ItemStatus.RELIABLE for it in found)
     assert any("fraction_bar" in it.reasons for it in found)
     assert reliable_texts(found) == [] and not any(it.latex for it in found)
 
@@ -190,7 +191,8 @@ def test_fraction_bar_next_to_formula_blocks_reliability():
         sp("1", 80.0, 86.0, 85.0, y0=76.0, y1=88.0),
     ]
     found = items(spans, bars=[(70.0, 100.0, 89.5)])
-    assert all(it.status is ItemStatus.UNCERTAIN for it in found)
+    assert all(it.status is not ItemStatus.RELIABLE for it in found)
+    assert any(it.status is ItemStatus.REQUIRES_VISION for it in found)
 
 
 # ---- real PDF (skipped when the book is not present) ----------------------------------------

@@ -18,8 +18,9 @@ class PageStatus(str, Enum):
 
 
 class ItemStatus(str, Enum):
-    RELIABLE = "reliable"
-    UNCERTAIN = "uncertain"
+    RELIABLE = "reliable"  # positive evidence that the expression is complete and correctly rebuilt
+    UNCERTAIN = "uncertain"  # something may be missing or corrupted; native text kept as read
+    REQUIRES_VISION = "requires_vision"  # native extraction cannot rebuild the mathematical structure
 
 
 class ExtractionError(RuntimeError):
@@ -38,6 +39,9 @@ class MathItem:
     bbox: tuple[float, float, float, float] | None = None
     latex_valid: bool | None = None
     validation_errors: tuple[str, ...] = ()
+    raw_text: str | None = None  # text exactly as read, when `text` was normalized (e.g. In -> ln)
+    normalizations: tuple[str, ...] = ()  # every normalization applied, for traceability
+    evidence: tuple[str, ...] = ()  # positive checks that passed (only meaningful for reliable items)
 
     def to_dict(self) -> dict:
         return {
@@ -51,6 +55,9 @@ class MathItem:
             "bbox": list(self.bbox) if self.bbox else None,
             "latex_valid": self.latex_valid,
             "validation_errors": list(self.validation_errors),
+            "raw_text": self.raw_text,
+            "normalizations": list(self.normalizations),
+            "evidence": list(self.evidence),
         }
 
 
@@ -65,6 +72,7 @@ class PageExtraction:
     items: list[MathItem] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
+    vision_regions: list[tuple[float, float, float, float]] = field(default_factory=list)  # local bboxes to re-read
 
     def to_dict(self) -> dict:
         return {
@@ -77,6 +85,7 @@ class PageExtraction:
             "items": [item.to_dict() for item in self.items],
             "reasons": list(self.reasons),
             "usage": dict(self.usage),
+            "vision_regions": [list(r) for r in self.vision_regions],
         }
 
 
