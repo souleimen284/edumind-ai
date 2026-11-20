@@ -72,3 +72,20 @@ every change recorded in `normalizations`, original in `raw_text`; ambiguous `In
 No safety check was removed.
 
 **Known faithful source artifacts (kept as read):** p292 `R^{2,.}`, p83 gap, p175 stray dot under `+`.
+
+## Adjacency refinement (ink extents, fragment ownership, no second-order propagation)
+Baseline for comparison: `ad87ad6`. Text extraction is unchanged for all 11,564 items; only the status of items whose
+sole reason was `adjacent_uncertain` can change.
+
+- **Ink extents:** neighbour gaps are measured between estimated glyph ink (cap height / x-height / baseline, descenders only
+  when a descender glyph is present). Brackets, big operators, Symbol and private-font glyphs keep their whole font box
+  (their ink is not predictable). Overlapping font boxes of consecutive lines no longer count as contact.
+- **Running-text size:** the "small neighbour" test uses the size of the running text, not an enlarged bracket in the same line.
+- **Ownership:** a fraction piece belongs to the row its bar crosses (so `; a = 1` after `(2x-3)/(x+4)` stays uncertain, the
+  previous or next line's fraction does not); other fragments (limits, indices, orphan scripts) belong to the nearest full
+  text segment, a tie keeps them. Any other reason (private font, blank gap, structural glyph...) is never reassigned.
+- **No second-order propagation:** an item uncertain only because a stroke runs beside it (`bar_adjacent`) no longer makes
+  its own neighbours uncertain. Hard reasons still propagate.
+- **Overline typed as underscores** (p235) stays a first-order neighbour glyph, like arrows.
+- **Known limits:** a fraction in the other column of a two-column layout, on the same row, still makes a line uncertain
+  (p94, p168); private-font and bracket glyphs stay conservative; no space is emitted after a superscript (`f^{-1}la`).

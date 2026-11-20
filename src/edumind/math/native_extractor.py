@@ -45,6 +45,8 @@ PRIVATE_FONT_RE = re.compile(
 STRUCTURAL = set("⎡⎢⎣⎤⎥⎦⎛⎜⎝⎞⎟⎠⎧⎨⎩⎪⎫⎬⎭⌠⌡⎰⎱⎲⎳√")
 DELIMITERS = set("()[]{}|‖⟨⟩") | set("⎡⎢⎣⎤⎥⎦⎛⎜⎝⎞⎟⎠⎧⎨⎩⎪⎫⎬⎭")
 BIG_OPERATORS = ("∫", "∑", "∏")
+X_HEIGHT_CHARS = set("acemnorsuvwxz")
+DESCENDER_CHARS = set("gjpqyQ,;_()[]{}|/") | set("βγζημξρςφχψ")
 MATH_CHARS = set("∫∑∏∞≤≥≠≈∈∉⊂⊃⊆⊇∪∩∀∃→↦⇒⇔±×÷∂∆∇−·∅") | set(
     "αβγδεζηθικλμνξπρσςτυφχψωΓΔΘΛΞΠΣΦΨΩℝℕℤℚℂ"
 )
@@ -113,6 +115,35 @@ class Span:
     def font_name(self) -> str:
         return self.font.split("+")[-1]
 
+    def _tall(self) -> bool:
+        """Glyphs whose ink is not predictable from baseline and size: use the whole font box."""
+        text = self.text.strip()
+        return (
+            not text
+            or self.is_private
+            or self.font_name.lower().startswith("symbol")
+            or any(c in STRUCTURAL or c in DELIMITERS or c in BIG_OPERATORS for c in text)
+        )
+
+    @property
+    def ink_y0(self) -> float:
+        """Estimated top of the glyph ink (cap height / x-height), never above the font box.
+
+        Font boxes of consecutive lines overlap with tight leading even though the glyphs never touch.
+        The estimate is deliberately generous (capital height whenever a tall letter may be present).
+        """
+        if self._tall():
+            return self.y0
+        low = all(c in X_HEIGHT_CHARS for c in self.text.strip())
+        return max(self.y0, self.baseline - (0.54 if low else 0.74) * self.size)
+
+    @property
+    def ink_y1(self) -> float:
+        if self._tall():
+            return self.y1
+        deep = any(c in DESCENDER_CHARS for c in self.text.strip())
+        return min(self.y1, self.baseline + (0.21 if deep else 0.03) * self.size)
+
     @property
     def is_private(self) -> bool:
         return bool(PRIVATE_FONT_RE.match(self.font_name))
@@ -133,6 +164,7 @@ class Segment:
     reasons: set[str] = field(default_factory=set)
     soft_reasons: set[str] = field(default_factory=set)  # only matter if the segment is mathematical
     overlines: list[tuple[Span, int, int]] = field(default_factory=list)  # (span, first ink glyph, end) under a bar
+    fraction_bars: list[tuple[float, float, float]] = field(default_factory=list)  # bars this piece is part of
 
     @property
     def x0(self) -> float:
@@ -159,6 +191,14 @@ class Segment:
         return max(e.span.y1 for e in self.elements)
 
     @property
+    def ink_y0(self) -> float:
+        return min(e.span.ink_y0 for e in self.elements)
+
+    @property
+    def ink_y1(self) -> float:
+        return max(e.span.ink_y1 for e in self.elements)
+
+    @property
     def baseline(self) -> float:
         bases = [e.span for e in self.elements if e.script is None] or [e.span for e in self.elements]
         return statistics.mean(s.baseline for s in bases)
@@ -167,6 +207,15 @@ class Segment:
     def size(self) -> float:
         bases = [e.span.size for e in self.elements if e.script is None] or [e.span.size for e in self.elements]
         return max(bases)
+
+    @property
+    def text_size(self) -> float:
+        """Size of the running text, ignoring enlarged brackets / big operators (which would inflate ``size``)."""
+        bases = [
+            e.span.size for e in self.elements
+            if e.script is None and not (e.span.is_private or e.span._tall())
+        ]
+        return max(bases) if bases else self.size
 
 
 def _weighted_body_size(spans: list[Span]) -> float:
@@ -509,45 +558,101 @@ def _mark_fractions(segments: list[Segment], bars: list[tuple[float, float, floa
         if above and below:
             for seg in above + below:
                 seg.reasons.add("fraction_bar")
+                if (bx0, bx1, by) not in seg.fraction_bars:
+                    seg.fraction_bars.append((bx0, bx1, by))
 
 
 # --------------------------------------------------------------------------- neighbours -> items
+# Reasons that describe a *fragment* (a fraction piece, a limit or index, a bar) whose owner is decided by
+# geometry. Any other reason (private font, blank gap, structural glyph...) is never reassigned.
+OWNERSHIP_SENSITIVE = {"fraction_bar", "bar_adjacent", "orphan_script", "vector_graphic"}
+# an overline / conjugate bar typed as a run of underscore glyphs: it belongs to the text right under it, even when the
+# text layer clustered it into the line above
+OVERLINE_GLYPHS = set("_¯‾")
+
+
+def _row_crossed_by_fraction(seg: Segment, other: Segment) -> bool:
+    """A bar of ``other``'s fraction runs through ``seg``'s own row, within a few ems of it.
+
+    This is what makes ``; a = 1`` (p55) or ``< 0.`` (p205) part of the fraction expression before it. A bar that
+    lies above or below ``seg``'s ink (the previous or next line's fraction) does not.
+    """
+    for bx0, bx1, by in other.fraction_bars:
+        if not (seg.ink_y0 - 0.1 * seg.size <= by <= seg.ink_y1 + 0.1 * seg.size):
+            continue
+        if max(bx0 - seg.ink_x1, seg.ink_x0 - bx1, 0.0) <= 3.0 * seg.size:
+            return True
+    return False
+
+
 def _same_row_fraction_part(seg: Segment, other: Segment) -> bool:
     """``seg`` continues on the line of a fraction / radical part: ``; a = 1`` after ``f : x -> (2x-3)/(x+4)``."""
-    if not ({"fraction_bar", "radical_bar"} & set(other.reasons)):
+    if "fraction_bar" in other.reasons and _row_crossed_by_fraction(seg, other):
+        return True
+    if "radical_bar" in other.reasons:
+        overlap = min(seg.ink_y1, other.ink_y1) - max(seg.ink_y0, other.ink_y0)
+        if overlap >= 0.2 * min(seg.ink_y1 - seg.ink_y0, other.ink_y1 - other.ink_y0):
+            return max(other.ink_x0 - seg.ink_x1, seg.ink_x0 - other.ink_x1, 0.0) <= 3.0 * seg.size
+    return False
+
+
+def _ink_gap(seg: Segment, other: Segment) -> float:
+    return max(other.ink_y0 - seg.ink_y1, seg.ink_y0 - other.ink_y1, 0.0)
+
+
+def _may_belong(seg: Segment, other: Segment, segments: list[Segment]) -> bool:
+    """Does the fragment ``other`` (limit, index, numerator...) plausibly belong to ``seg``'s expression?
+
+    A fraction piece belongs to the row its bar crosses (handled by ``_same_row_fraction_part``). Any other
+    fragment belongs to the nearest full text segment it hangs under or over; a tie still counts as belonging
+    to ``seg`` (uncertainty is only withdrawn when another expression is clearly closer).
+    """
+    if other.fraction_bars:
         return False
-    overlap = min(seg.y1, other.y1) - max(seg.y0, other.y0)
-    if overlap < 0.2 * min(seg.y1 - seg.y0, other.y1 - other.y0):
-        return False
-    gap_x = max(other.ink_x0 - seg.ink_x1, seg.ink_x0 - other.ink_x1, 0.0)
-    return gap_x <= 3.0 * seg.size
+    best: tuple[float, Segment] | None = None
+    for cand in segments:
+        if cand is other or (len(_ink_text(cand)) <= 3 and cand.size <= 1.2 * other.size):
+            continue
+        if cand.ink_x1 < other.ink_x0 - 0.3 * cand.size or cand.ink_x0 > other.ink_x1 + 0.3 * cand.size:
+            continue
+        g = _ink_gap(cand, other)
+        if best is None or g < best[0]:
+            best = (g, cand)
+    if best is None or best[1] is seg:
+        return True
+    return _ink_gap(seg, other) <= best[0] + 0.1 * seg.size
 
 
-def _adjacent(seg: Segment, other: Segment) -> bool:
-    """``other`` touches ``seg``: horizontal overlap and boxes that overlap or nearly touch vertically.
+def _adjacent(seg: Segment, other: Segment, segments: list[Segment], other_reasons: set[str]) -> bool:
+    """``other`` touches ``seg`` *and* may belong to its expression.
 
-    Box-gap based (not a centre-point test, which missed real neighbours by a fraction of a point). Ordinary
-    consecutive text lines (gap about 0.2 em) are not neighbours, so uncertainty stays local.
+    Gaps are measured between glyph ink (cap height / baseline), not font boxes: boxes of consecutive lines
+    overlap with tight leading although nothing touches. Ordinary text lines therefore stay independent, and
+    fragments owned by a nearer expression do not make ``seg`` uncertain.
     """
     if _same_row_fraction_part(seg, other):
         return True
     if other.ink_x1 < seg.ink_x0 - 0.3 * seg.size or other.ink_x0 > seg.ink_x1 + 0.3 * seg.size:
         return False
-    gap = max(other.y0 - seg.y1, seg.y0 - other.y1, 0.0)
+    if other_reasons and other_reasons <= OWNERSHIP_SENSITIVE and not _may_belong(seg, other, segments):
+        return False
+    gap = _ink_gap(seg, other)
     # script/accent-like neighbours (clearly smaller glyphs, or a very short run such as a lone arrow or bar
     # glyph) float up to ~0.6 em away from what they belong to. A long full-size neighbour is a different text
-    # line: it only matters when the boxes genuinely overlap, never because the leading is tight.
-    accent_like = other.size < 0.82 * seg.size or len(_ink_text(other)) <= 3
-    if gap <= (0.6 if accent_like else 0.0) * seg.size:
+    # line: it only matters when the ink genuinely overlaps.
+    ref = seg.text_size
+    accent_like = other.size < 0.82 * ref or len(_ink_text(other)) <= 3
+    if gap <= (0.6 if accent_like else 0.0) * ref:
         return True
     # an arrow/accent/bracket glyph (private font or structural) clustered into the neighbouring line
     for e in other.elements:
         sp = e.span
-        if not (sp.is_private or any(c in STRUCTURAL for c in sp.text)):
+        overline_glyphs = bool(sp.text.strip()) and set(sp.text.strip()) <= OVERLINE_GLYPHS
+        if not (sp.is_private or overline_glyphs or any(c in STRUCTURAL for c in sp.text)):
             continue
         if sp.ink_x1 < seg.ink_x0 - 0.3 * seg.size or sp.ink_x0 > seg.ink_x1 + 0.3 * seg.size:
             continue
-        span_gap = max(sp.y0 - seg.y1, seg.y0 - sp.y1, 0.0)
+        span_gap = max(sp.y0 - seg.ink_y1, seg.ink_y0 - sp.y1, 0.0)
         if span_gap <= (0.6 if sp.size < 0.82 * seg.size else 0.15) * seg.size:
             return True
     return False
@@ -561,12 +666,19 @@ def items_from_segments(segments: list[Segment], page_number: int) -> list[MathI
     so that segment is not trustworthy either. Prefer flagging over an incomplete formula.
     """
     pairs = [(seg, segment_to_item(seg, page_number)) for seg in segments]
-    flagged = [seg for seg, it in pairs if it is not None and it.status is not ItemStatus.RELIABLE]
+    # a neighbour that is uncertain only because a stroke happens to run next to it ("bar_adjacent") is a
+    # soft signal about itself: it must not make further neighbours uncertain (no second-order propagation)
+    flagged = [
+        seg for seg, it in pairs
+        if it is not None and it.status is not ItemStatus.RELIABLE and set(it.reasons) != {"bar_adjacent"}
+    ]
+    reasons_of = {id(seg): set(it.reasons) for seg, it in pairs if it is not None}
+    all_segments = [seg for seg, _ in pairs]
     out: list[MathItem] = []
     for seg, item in pairs:
         if item is None:
             continue
-        if any(_adjacent(seg, other) for other in flagged if other is not seg):
+        if any(_adjacent(seg, other, all_segments, reasons_of[id(other)]) for other in flagged if other is not seg):
             item = replace(
                 item,
                 status=item.status if item.status is not ItemStatus.RELIABLE else ItemStatus.UNCERTAIN,
