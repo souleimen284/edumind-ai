@@ -89,3 +89,55 @@ sole reason was `adjacent_uncertain` can change.
 - **Overline typed as underscores** (p235) stays a first-order neighbour glyph, like arrows.
 - **Known limits:** a fraction in the other column of a two-column layout, on the same row, still makes a line uncertain
   (p94, p168); private-font and bracket glyphs stay conservative; no space is emitted after a superscript (`f^{-1}la`).
+
+## Reliability semantics and known limitations (final)
+
+### What `reliable` means
+`reliable` is a statement about **one extracted item**, which is one physical text line (or one
+fraction/limit fragment) of the PDF text layer. It means there is positive evidence that this
+item's text is complete and correctly rebuilt: scripts attached, operators in order, no private-font
+glyphs, no unresolved neighbouring fragments.
+
+It does **not** mean that a multi-line statement is complete. A theorem or exercise that wraps over
+several lines yields several items, and each one is judged separately. Examples: `sur ]0, +∞[ par
+f(x) = x - 1 - ln x et` (p136) and the line ending `x(b − a)` (p170) are `reliable` as lines, but
+the sentence they belong to continues on another line.
+
+### Implications for downstream RAG (Phase 3, not started)
+- Retrieval must treat `reliable` as line-level evidence. Do not present a lone reliable line as a
+  full statement. Join neighbouring items of the same page (reading order) and carry the weakest
+  status of the joined items, or fall back to the vision regions.
+- A statement is only as trustworthy as its weakest line. If any neighbouring item is `uncertain` or
+  `requires_vision`, the combined passage is not reliable.
+- `uncertain` and `requires_vision` items must not be indexed as formula text without their status.
+  `PageExtraction.vision_regions` lists the bounding boxes that need vision extraction.
+- No retrieval layer for math exists yet, so nothing enforces this today. It is a requirement for
+  Phase 3, not a behaviour of the current code.
+
+### Remaining limitations
+Conservative false negatives (item is correct but is not `reliable`; costs coverage, not correctness):
+- p94 and p168: a fraction in the other column of a two-column page crosses the same row, so the
+  line is `uncertain` (`adjacent_uncertain`) although it is correct.
+- 14 items that were correct and over-flagged still stay `uncertain`: bracket or private-font glyph
+  boxes whose ink cannot be measured, `missing_integrand` fragments, structural-glyph fragments, and
+  p188 `puis calculer ∫…` (same-line fraction, cannot be proven separate).
+- Wrapped statements are judged per line (see above).
+
+False-reliable errors (item is `reliable` but wrong). None are known for the audited samples. One
+cosmetic known case: a missing space after a superscript (`f^{-1}la` on p145, `lne^{-2}` on p130 is
+`uncertain`). It is pinned by a strict `xfail` test. Anything outside the audited sample is
+unverified; the 7,659 `requires_vision` items need the vision backend.
+
+### Final numbers (whole book, 392 pages, 11,564 items, commit `8f081e6`)
+| status | `4460f51` | `ad87ad6` | `8f081e6` |
+|---|---|---|---|
+| reliable | 1,064 | 1,009 | 1,116 |
+| uncertain | 10,708 | 2,896 | 2,789 |
+| requires_vision | n/a | 7,659 | 7,659 |
+| total items | 11,772 | 11,564 | 11,564 |
+
+The `4460f51` total differs because `ad87ad6` changed reconstruction and segmentation (script
+attachment, limit reconstruction, line grouping), so the item set is not the same set. Same PDF,
+same page range, default configuration. Between `ad87ad6` and `8f081e6` the item set and text are
+identical and only statuses changed. Comparisons across `4460f51` are therefore about proportions,
+not item-for-item.
