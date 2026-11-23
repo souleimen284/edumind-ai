@@ -45,6 +45,10 @@ def main(argv: list[str] | None = None) -> int:
         from edumind.math.cli import main as math_main
 
         return math_main(raw_args[1:])
+    if raw_args and raw_args[0] == "math-structure":  # Milestone 6 Phase 3; native only, no embeddings
+        from edumind.math.structure_cli import main as structure_main
+
+        return structure_main(raw_args[1:])
     settings = Settings.from_environment()
     args = build_parser().parse_args(argv)
     embeddings = SentenceTransformerEmbeddings(settings.embedding_model)
