@@ -198,3 +198,33 @@ def test_gemini_provider_sends_inline_image_and_records_usage(monkeypatch):
     assert base64.b64decode(parts[1]["inline_data"]["data"]) == b"\x89PNGdata"
     assert provider.last_usage == {"promptTokenCount": 7}
     assert provider.generate("hello") == "{}" and seen["body"]["contents"][0]["parts"] == [{"text": "hello"}]
+
+
+def test_gemini_client_max_retries_is_configurable(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
+    assert GeminiVisionClient("m")._provider.max_retries == 3  # default unchanged
+    assert GeminiVisionClient("m", max_retries=0)._provider.max_retries == 0
+
+
+def test_zero_retries_means_one_request_per_failing_page(monkeypatch):
+    """With --max-retries 0 a 503 costs exactly one HTTP request (the default retries 3 times)."""
+    from urllib.error import HTTPError
+
+    from edumind.rag import providers
+
+    attempts = []
+
+    def failing_urlopen(request, timeout):
+        attempts.append(1)
+        raise HTTPError("u", 503, "unavailable", {}, None)
+
+    monkeypatch.setattr(providers, "urlopen", failing_urlopen)
+    monkeypatch.setattr(providers.time, "sleep", lambda s: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        GeminiVisionClient("m", max_retries=0).transcribe("p", b"x")
+    assert len(attempts) == 1
+    attempts.clear()
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        GeminiVisionClient("m").transcribe("p", b"x")
+    assert len(attempts) == 4  # documents the default: 1 + 3 retries

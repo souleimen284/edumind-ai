@@ -118,3 +118,8 @@ def test_ingestion_cli_dispatches_math_extract(env, monkeypatch, capsys):
     pdf = make_pdf(env / "a.pdf", ["x"])
     assert ingestion_cli.main(["math-extract", str(pdf), "--dry-run"]) == 0
     assert "Dry run" in capsys.readouterr().out
+
+
+def test_cli_max_retries_option_defaults_to_provider_default():
+    assert cli.build_parser().parse_args(["x.pdf", "--max-retries", "0"]).max_retries == 0
+    assert cli.build_parser().parse_args(["x.pdf"]).max_retries is None
