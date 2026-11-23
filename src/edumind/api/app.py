@@ -12,6 +12,7 @@ from edumind.retrieval.dense_retriever import DenseRetriever
 from edumind.retrieval.hybrid_retriever import HybridRetriever
 from edumind.ingestion.embeddings import SentenceTransformerEmbeddings
 from edumind.ingestion.vector_store import ChromaKnowledgeBase
+from edumind.math.textutils import bm25_options
 
 from .conversations import create_router
 from .quizzes import create_quiz_router
@@ -31,7 +32,7 @@ def create_app(
         store = ChromaKnowledgeBase(settings.chroma_persist_directory, embeddings)
         retriever = HybridRetriever(
             DenseRetriever(store),
-            BM25Retriever(store),
+            BM25Retriever(store, **bm25_options(settings)),
             settings.rrf_constant,
         )
         tutor = TutorGraph(
@@ -49,7 +50,7 @@ def create_app(
         embeddings = SentenceTransformerEmbeddings(settings.embedding_model)
         store = ChromaKnowledgeBase(settings.chroma_persist_directory, embeddings)
         retriever = HybridRetriever(
-            DenseRetriever(store), BM25Retriever(store), settings.rrf_constant
+            DenseRetriever(store), BM25Retriever(store, **bm25_options(settings)), settings.rrf_constant
         )
         llm = create_llm_provider(settings.llm_provider, settings.llm_model)
     if settings is not None:

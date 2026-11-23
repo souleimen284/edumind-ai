@@ -121,6 +121,9 @@ class MathBlock:
     related_block_ids: list[str] = field(default_factory=list)
     linked_by: str = "proximity"
     bboxes: list[tuple[int, tuple[float, float, float, float]]] = field(default_factory=list)
+    # in-memory only (not serialised): the block's lines in reading order and, per item, the line it sits on
+    line_entries: list[Line] = field(default_factory=list, repr=False)
+    item_lines: list[Line] = field(default_factory=list, repr=False)
 
     def to_dict(self) -> dict:
         return {
@@ -442,11 +445,13 @@ def build_structure(pdf_path: Path, extractions: Iterable[PageExtraction]) -> li
                 owner = page_line_blocks[idx][1]
                 d["vision_page"] = vision_page
                 owner.items.append(d)
+                owner.item_lines.append(page_line_blocks[idx][0])
 
     # text, bboxes, status
     for block in blocks:
         entries = block_lines[block.block_id]
         block.text = "\n".join(l.text for l, _ in entries)
+        block.line_entries = [l for l, _ in entries]
         per_page: dict[int, list[float]] = {}
         for l, p in entries:
             box = per_page.setdefault(p, list(l.bbox))

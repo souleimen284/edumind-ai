@@ -25,6 +25,12 @@ def build_parser() -> argparse.ArgumentParser:
     ingest = subparsers.add_parser("ingest", help="Extract, chunk and index a PDF")
     ingest.add_argument("course_id")
     ingest.add_argument("pdf_path", type=Path)
+    ingest.add_argument(
+        "--chunking-profile",
+        choices=["default", "math"],
+        default="default",
+        help="'math' = Milestone 6 block-aware chunks measured in embedder word pieces (default unchanged)",
+    )
     search = subparsers.add_parser("search", help="Search a course index")
     search.add_argument("course_id")
     search.add_argument("question")
@@ -45,6 +51,10 @@ def main(argv: list[str] | None = None) -> int:
         from edumind.math.cli import main as math_main
 
         return math_main(raw_args[1:])
+    if raw_args and raw_args[0] == "math-chunk":  # Milestone 6 Phase 4; tokenizer only, no embeddings
+        from edumind.math.chunk_cli import main as chunk_main
+
+        return chunk_main(raw_args[1:])
     if raw_args and raw_args[0] == "math-structure":  # Milestone 6 Phase 3; native only, no embeddings
         from edumind.math.structure_cli import main as structure_main
 
@@ -55,10 +65,15 @@ def main(argv: list[str] | None = None) -> int:
     knowledge_base = ChromaKnowledgeBase(settings.chroma_persist_directory, embeddings)
 
     if args.command == "ingest":
-        pages = PDFLoader().load(args.pdf_path)
-        chunks = DocumentChunker(settings.chunk_size, settings.chunk_overlap).split_documents(
-            pages, args.course_id
-        )
+        if args.chunking_profile == "math":
+            from edumind.math.chunking import load_piece_counter, math_chunks_for_pdf
+
+            chunks = math_chunks_for_pdf(args.pdf_path, args.course_id, load_piece_counter(settings.embedding_model))
+        else:
+            pages = PDFLoader().load(args.pdf_path)
+            chunks = DocumentChunker(settings.chunk_size, settings.chunk_overlap).split_documents(
+                pages, args.course_id
+            )
         count = knowledge_base.add_documents(chunks, args.course_id)
         print(f"Indexed {count} new chunks from {args.pdf_path.name} for course '{args.course_id}'.")
     elif args.command == "search":
@@ -72,9 +87,11 @@ def main(argv: list[str] | None = None) -> int:
         knowledge_base.delete_course(args.course_id)
         print(f"Deleted course '{args.course_id}'.")
     elif args.command == "ask":
+        from edumind.math.textutils import bm25_options
+
         retriever = HybridRetriever(
             DenseRetriever(knowledge_base),
-            BM25Retriever(knowledge_base),
+            BM25Retriever(knowledge_base, **bm25_options(settings)),
             settings.rrf_constant,
         )
         reranker = None

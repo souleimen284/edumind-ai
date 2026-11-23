@@ -30,6 +30,7 @@ class Settings:
     math_output_directory: Path = Path("data/math")
     math_vision_model: str = ""  # empty = use llm_model
     math_vision_max_pages: int = 5
+    bm25_tokenizer: str = "default"  # "math" = opt-in math-aware BM25 tokens
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -81,4 +82,5 @@ class Settings:
             math_vision_max_pages=int(
                 os.getenv("EDUMIND_MATH_VISION_MAX_PAGES", str(cls.math_vision_max_pages))
             ),
+            bm25_tokenizer=os.getenv("EDUMIND_BM25_TOKENIZER", cls.bm25_tokenizer).lower(),
         )
