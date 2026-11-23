@@ -38,6 +38,15 @@ class GeminiProvider(LLMProvider):
         part = {"inline_data": {"mime_type": mime_type, "data": base64.b64encode(image).decode()}}
         return self._call([{"text": prompt}, part])
 
+    def _error_detail(self, error: HTTPError) -> str:
+        """Google's own error reason (trimmed, key redacted) so 429/503/404 can be told apart."""
+        try:
+            message = json.loads(error.read()).get("error", {}).get("message", "")
+        except Exception:  # body missing or not JSON: keep the plain status message
+            return ""
+        message = str(message).replace(self.api_key, "***").replace("\n", " ").strip()
+        return f" ({message[:200]})" if message else ""
+
     def _call(self, parts: list[dict]) -> str:
         self.last_usage: dict = {}
         url = (
@@ -64,7 +73,7 @@ class GeminiProvider(LLMProvider):
             except HTTPError as error:
                 retryable = error.code == 429 or 500 <= error.code < 600
                 if not retryable or attempt == self.max_retries:
-                    raise RuntimeError(f"Gemini request failed: HTTP {error.code}") from error
+                    raise RuntimeError(f"Gemini request failed: HTTP {error.code}{self._error_detail(error)}") from error
                 time.sleep(min(2**attempt, 8))
             except (URLError, TimeoutError) as error:
                 if attempt == self.max_retries:

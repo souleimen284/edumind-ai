@@ -228,3 +228,30 @@ def test_zero_retries_means_one_request_per_failing_page(monkeypatch):
     with pytest.raises(RuntimeError, match="HTTP 503"):
         GeminiVisionClient("m").transcribe("p", b"x")
     assert len(attempts) == 4  # documents the default: 1 + 3 retries
+
+
+def test_gemini_error_includes_google_reason_and_redacts_key(monkeypatch):
+    from urllib.error import HTTPError
+
+    from edumind.rag import providers
+
+    def failing_urlopen(request, timeout):
+        body = io.BytesIO(json.dumps({"error": {"message": "The model is overloaded. key=SECRETKEY123"}}).encode())
+        raise HTTPError("u", 503, "unavailable", {}, body)
+
+    monkeypatch.setattr(providers, "urlopen", failing_urlopen)
+    with pytest.raises(RuntimeError) as info:
+        providers.GeminiProvider("m", api_key="SECRETKEY123", max_retries=0).generate("p")
+    text = str(info.value)
+    assert "HTTP 503" in text and "overloaded" in text and "SECRETKEY123" not in text
+
+
+def test_gemini_error_without_body_keeps_plain_message(monkeypatch):
+    from urllib.error import HTTPError
+
+    from edumind.rag import providers
+
+    monkeypatch.setattr(providers, "urlopen", lambda r, timeout: (_ for _ in ()).throw(HTTPError("u", 404, "nf", {}, None)))
+    with pytest.raises(RuntimeError) as info:
+        providers.GeminiProvider("m", api_key="k", max_retries=0).generate("p")
+    assert str(info.value) == "Gemini request failed: HTTP 404"
