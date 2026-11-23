@@ -61,12 +61,16 @@ class VisionClient(Protocol):
 class GeminiVisionClient:
     """Adapter over the existing GeminiProvider (same key, retries and error handling)."""
 
-    def __init__(self, model: str, api_key: str | None = None, max_retries: int | None = None) -> None:
+    def __init__(
+        self, model: str, api_key: str | None = None, max_retries: int | None = None, timeout: float | None = None
+    ) -> None:
         from edumind.rag.providers import GeminiProvider
 
         self.model = model
         # None keeps the provider default (3 retries on HTTP 429/5xx). 0 = exactly one request per page.
         extra = {} if max_retries is None else {"max_retries": max_retries}
+        if timeout is not None:
+            extra["timeout"] = timeout
         self._provider = GeminiProvider(model, api_key=api_key, **extra)
 
     def transcribe(self, prompt: str, image_png: bytes) -> VisionResponse:

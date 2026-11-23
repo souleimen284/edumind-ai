@@ -255,3 +255,27 @@ def test_gemini_error_without_body_keeps_plain_message(monkeypatch):
     with pytest.raises(RuntimeError) as info:
         providers.GeminiProvider("m", api_key="k", max_retries=0).generate("p")
     assert str(info.value) == "Gemini request failed: HTTP 404"
+
+
+def test_gemini_timeout_is_configurable_and_default_unchanged(monkeypatch):
+    from edumind.rag import providers
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-real")
+    assert GeminiVisionClient("m")._provider.timeout == 60
+    assert GeminiVisionClient("m", timeout=170)._provider.timeout == 170
+    seen = {}
+
+    class Response(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(request, timeout):
+        seen["timeout"] = timeout
+        return Response(json.dumps({"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}).encode())
+
+    monkeypatch.setattr(providers, "urlopen", fake_urlopen)
+    providers.GeminiProvider("m", api_key="k", timeout=170).generate("p")
+    assert seen["timeout"] == 170

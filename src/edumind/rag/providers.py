@@ -21,6 +21,7 @@ class GeminiProvider(LLMProvider):
         model: str = "gemini-3.5-flash",
         api_key: str | None = None,
         max_retries: int = 3,
+        timeout: float = 60,
     ) -> None:
         self.api_key = api_key or os.getenv("GEMINI_API_KEY")
         if not self.api_key:
@@ -29,6 +30,7 @@ class GeminiProvider(LLMProvider):
             raise ValueError("max_retries must be non-negative")
         self.model = model
         self.max_retries = max_retries
+        self.timeout = timeout
 
     def generate(self, prompt: str) -> str:
         return self._call([{"text": prompt}])
@@ -67,7 +69,7 @@ class GeminiProvider(LLMProvider):
         )
         for attempt in range(self.max_retries + 1):
             try:
-                with urlopen(request, timeout=60) as response:
+                with urlopen(request, timeout=self.timeout) as response:
                     body = json.loads(response.read())
                 break
             except HTTPError as error:

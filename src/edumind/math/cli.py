@@ -35,6 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cache-dir", type=Path)
     p.add_argument("--model", help="Gemini model for vision (default: EDUMIND_LLM_MODEL)")
     p.add_argument("--max-retries", type=int, default=None, help="Gemini retries on HTTP 429/5xx per page (default 3; 0 = one request per page)")
+    p.add_argument("--timeout", type=float, default=None, help="seconds to wait for each Gemini response (default 60)")
     p.add_argument("--dpi", type=int, default=DEFAULT_DPI)
     p.add_argument("--json", action="store_true", help="print the dry-run report as JSON")
     return p
@@ -109,7 +110,12 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 2
             try:
-                client = GeminiVisionClient(model) if args.max_retries is None else GeminiVisionClient(model, max_retries=args.max_retries)
+                options = {}
+                if args.max_retries is not None:
+                    options["max_retries"] = args.max_retries
+                if args.timeout is not None:
+                    options["timeout"] = args.timeout
+                client = GeminiVisionClient(model, **options)
             except RuntimeError as error:
                 print(f"Vision backend unavailable: {error}", file=sys.stderr)
                 return 2

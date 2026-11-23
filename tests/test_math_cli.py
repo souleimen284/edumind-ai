@@ -123,3 +123,8 @@ def test_ingestion_cli_dispatches_math_extract(env, monkeypatch, capsys):
 def test_cli_max_retries_option_defaults_to_provider_default():
     assert cli.build_parser().parse_args(["x.pdf", "--max-retries", "0"]).max_retries == 0
     assert cli.build_parser().parse_args(["x.pdf"]).max_retries is None
+
+
+def test_cli_timeout_option_defaults_to_none():
+    assert cli.build_parser().parse_args(["x.pdf", "--timeout", "170"]).timeout == 170
+    assert cli.build_parser().parse_args(["x.pdf"]).timeout is None
