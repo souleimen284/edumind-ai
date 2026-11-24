@@ -1,0 +1,13 @@
+# BM25-only dev diagnostics (10 dev questions, 2026-11-24, device VM; chunks = exported math index)
+# Command: python scripts/dev_bm25_only.py   (dense/hybrid need the embedder: see scripts/run_dev_diagnostics.bat)
+# 10 questions: one question = 0.10. Differences of 0.10-0.20 are 1-2 questions, not evidence.
+bm25 text=no_header fold=False dedup=False {'hit@1': 0.6, 'hit@5': 0.6, 'hit@10': 0.6, 'mrr': 0.6, 'chapter_hit@5': 0.9, 'dup_page_share@5': 0.1}
+bm25 text=no_header fold=False dedup=True {'hit@1': 0.6, 'hit@5': 0.6, 'hit@10': 0.7, 'mrr': 0.61, 'chapter_hit@5': 0.9, 'dup_page_share@5': 0.0}
+bm25 text=as_indexed fold=True dedup=False {'hit@1': 0.5, 'hit@5': 0.6, 'hit@10': 0.7, 'mrr': 0.5417, 'chapter_hit@5': 0.9, 'dup_page_share@5': 0.12}
+bm25 text=as_indexed fold=True dedup=True {'hit@1': 0.5, 'hit@5': 0.6, 'hit@10': 0.8, 'mrr': 0.556, 'chapter_hit@5': 0.9, 'dup_page_share@5': 0.0}
+bm25 text=no_header_hyphen_repaired fold=True dedup=False {'hit@1': 0.5, 'hit@5': 0.6, 'hit@10': 0.6, 'mrr': 0.55, 'chapter_hit@5': 0.9, 'dup_page_share@5': 0.1}
+bm25 text=no_header_hyphen_repaired fold=True dedup=True {'hit@1': 0.5, 'hit@5': 0.6, 'hit@10': 0.8, 'mrr': 0.5722, 'chapter_hit@5': 0.9, 'dup_page_share@5': 0.0}
+bm25 text=hyphen_repaired fold=False dedup=False {'hit@1': 0.6, 'hit@5': 0.6, 'hit@10': 0.6, 'mrr': 0.6, 'chapter_hit@5': 0.9, 'dup_page_share@5': 0.1}
+bm25 text=hyphen_repaired fold=False dedup=True {'hit@1': 0.6, 'hit@5': 0.6, 'hit@10': 0.7, 'mrr': 0.61, 'chapter_hit@5': 0.9, 'dup_page_share@5': 0.0}
+bm25 text=as_indexed fold=False dedup=False {'hit@1': 0.6, 'hit@5': 0.6, 'hit@10': 0.6, 'mrr': 0.6, 'chapter_hit@5': 0.9, 'dup_page_share@5': 0.08}
+bm25 text=as_indexed fold=False dedup=True {'hit@1': 0.6, 'hit@5': 0.6, 'hit@10': 0.7, 'mrr': 0.61, 'chapter_hit@5': 0.9, 'dup_page_share@5': 0.0}
