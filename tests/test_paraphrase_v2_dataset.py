@@ -71,3 +71,30 @@ def test_original_benchmark_untouched_and_sensitivity_separate():
     sens = json.loads((FROZEN24 / "sensitivity_v3_v4_posthoc.json").read_text(encoding="utf-8"))
     assert "POST HOC" in sens["status"]
     assert sens["original_questions_sha256"] == FROZEN24_SHA
+
+
+def test_sensitivity_tiers_are_consistent():
+    sens = json.loads((FROZEN24 / "sensitivity_v3_v4_posthoc.json").read_text(encoding="utf-8"))
+    assert sens["version"] == 2
+    frozen = {q["id"]: q for q in json.loads((FROZEN24 / "questions.json").read_text(encoding="utf-8"))["questions"]}
+    by = {q["id"]: q for q in sens["questions"]}
+    assert set(by) == {"V3", "V4"}
+    for qid, q in by.items():
+        assert q["original_gold_pages"] == frozen[qid]["gold_pages"], qid
+        tiers = q["tiers"]
+        core, sup = set(tiers["core"]), set(tiers["supporting"])
+        alt, ment = set(tiers["alternative_method"]), set(tiers["mentioned_not_scored"])
+        assert core and not (core & sup) and not (core & alt) and not (sup & alt), qid
+        assert not (ment & (core | sup | alt)), qid
+        sets = q["analysis_sets"]
+        assert set(sets["original"]) == set(q["original_gold_pages"])
+        assert set(sets["core_only"]) == core
+        assert set(sets["core_plus_supporting"]) == core | sup
+        for name, pages in sets.items():
+            assert not (set(pages) & ment), (qid, name)
+    assert by["V3"]["tiers"]["core"] == [343] and 342 in by["V3"]["tiers"]["supporting"]
+    assert by["V4"]["tiers"]["core"] == [377]
+    assert by["V4"]["tiers"]["alternative_method"] == [373, 374]
+    assert by["V4"]["tiers"]["mentioned_not_scored"] == [376]
+    assert 372 in by["V4"]["tiers"]["supporting"]
+    assert set(by["V4"]["analysis_sets"]["core_plus_supporting_plus_alternative_method"]) == {372, 373, 374, 375, 377, 383}

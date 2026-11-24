@@ -1,46 +1,108 @@
 {
   "status": "POST HOC sensitivity analysis only; NOT the primary evaluation",
+  "version": 2,
+  "supersedes": "version 1 committed in d4a483c (flat added_pages list); version 1 remains in git history unchanged",
   "created": "2026-11-24",
-  "note": "Proposed wider page sets for frozen questions V3 and V4, from the paraphrase diagnosis made after seeing results. The originals in questions.json are unchanged and remain the only labels for the primary report. Page contents of the added pages were not re-rendered when this file was written; verify before using. Results using this file must be labelled post hoc.",
+  "note": "Evidence tiers for frozen questions V3 and V4, from rendered-page verification made after seeing results. The originals in questions.json are unchanged and remain the only labels for the primary report. Every sensitivity result must be labelled post hoc and must state which analysis set was used. Tiers: core = page that states the answer; supporting = context, prerequisite or summary; alternative_method = page that answers a different, weaker reading of the question and must be reported separately; mentioned_not_scored = activity pages that contain formulas but are not a course explanation and are in no analysis set.",
   "original_questions_sha256": "feace3df3d88d8dcbbb4aa05702f5f18803af8366bf33c450009bd2844a260c9",
+  "verification": "p341, 342, 371-375, 377 and 383 were rendered and read in this project; p354 is kept from the original frozen label and was not re-rendered here.",
   "questions": [
     {
       "id": "V3",
+      "question": "Quelle est la probabilité d'obtenir exactement k succès en n épreuves identiques et indépendantes ?",
       "original_gold_pages": [
         343,
         354
       ],
-      "proposed_gold_pages": [
-        342,
-        343,
-        354
-      ],
-      "added_pages": [
-        342
-      ],
-      "reason": "p342 opens the Loi binomiale section (Bernoulli trial and binomial setup)"
+      "tiers": {
+        "core": [
+          343
+        ],
+        "supporting": [
+          342,
+          354
+        ],
+        "alternative_method": [],
+        "mentioned_not_scored": []
+      },
+      "tier_notes": {
+        "343": "core: Loi binomiale box with P(X=k)=C(n,k)p^k(1-p)^(n-k) and E(X), V(X)",
+        "342": "supporting (added post hoc): Bernoulli trial, Bernoulli variable and schéma de Bernoulli; explains the vocabulary of the question but gives no probability formula",
+        "354": "supporting: course summary, retained from the original frozen label; not re-rendered here"
+      },
+      "analysis_sets": {
+        "original": [
+          343,
+          354
+        ],
+        "core_only": [
+          343
+        ],
+        "core_plus_supporting": [
+          342,
+          343,
+          354
+        ]
+      }
     },
     {
       "id": "V4",
+      "question": "Comment trouver la droite qui approche le mieux un nuage de points ?",
       "original_gold_pages": [
         375,
         377,
         383
       ],
-      "proposed_gold_pages": [
-        372,
-        373,
-        374,
-        375,
-        377,
-        383
-      ],
-      "added_pages": [
-        372,
-        373,
-        374
-      ],
-      "reason": "pages 372-374 treat the affine adjustment of a cloud (Mayer line), which also answers 'the line that best approximates a cloud'"
+      "tiers": {
+        "core": [
+          377
+        ],
+        "supporting": [
+          372,
+          375,
+          383
+        ],
+        "alternative_method": [
+          373,
+          374
+        ],
+        "mentioned_not_scored": [
+          376
+        ]
+      },
+      "tier_notes": {
+        "377": "core: regression lines D1 (y=ax+b, a=Cov(X,Y)/V(X), b=Ybar-aXbar) and D2, the least-squares answer",
+        "375": "supporting: definition of the covariance, a prerequisite; in the original label",
+        "383": "supporting: course summary; in the original label",
+        "372": "supporting (added post hoc): introduction of the affine adjustment and the two methods (Mayer, least squares); context only",
+        "373": "alternative_method (added post hoc): méthode de Mayer, a line through the points moyens G1 and G2; approximates the cloud but is not the least-squares line and does not answer 'le mieux' in that sense",
+        "374": "alternative_method (added post hoc): continuation of the Mayer method box",
+        "376": "mentioned_not_scored: coefficient de corrélation definition and an activity that states the D1 and D2 formulas; the formulas appear in an activity, not as a course explanation; in no analysis set"
+      },
+      "analysis_sets": {
+        "original": [
+          375,
+          377,
+          383
+        ],
+        "core_only": [
+          377
+        ],
+        "core_plus_supporting": [
+          372,
+          375,
+          377,
+          383
+        ],
+        "core_plus_supporting_plus_alternative_method": [
+          372,
+          373,
+          374,
+          375,
+          377,
+          383
+        ]
+      }
     }
   ]
 }
