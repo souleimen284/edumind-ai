@@ -1,0 +1,46 @@
+{
+  "status": "POST HOC sensitivity analysis only; NOT the primary evaluation",
+  "created": "2026-11-24",
+  "note": "Proposed wider page sets for frozen questions V3 and V4, from the paraphrase diagnosis made after seeing results. The originals in questions.json are unchanged and remain the only labels for the primary report. Page contents of the added pages were not re-rendered when this file was written; verify before using. Results using this file must be labelled post hoc.",
+  "original_questions_sha256": "feace3df3d88d8dcbbb4aa05702f5f18803af8366bf33c450009bd2844a260c9",
+  "questions": [
+    {
+      "id": "V3",
+      "original_gold_pages": [
+        343,
+        354
+      ],
+      "proposed_gold_pages": [
+        342,
+        343,
+        354
+      ],
+      "added_pages": [
+        342
+      ],
+      "reason": "p342 opens the Loi binomiale section (Bernoulli trial and binomial setup)"
+    },
+    {
+      "id": "V4",
+      "original_gold_pages": [
+        375,
+        377,
+        383
+      ],
+      "proposed_gold_pages": [
+        372,
+        373,
+        374,
+        375,
+        377,
+        383
+      ],
+      "added_pages": [
+        372,
+        373,
+        374
+      ],
+      "reason": "pages 372-374 treat the affine adjustment of a cloud (Mayer line), which also answers 'the line that best approximates a cloud'"
+    }
+  ]
+}

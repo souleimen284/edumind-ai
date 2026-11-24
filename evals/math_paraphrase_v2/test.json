@@ -1,0 +1,743 @@
+{
+  "dataset": "math_paraphrase_v2",
+  "language": "fr",
+  "created": "2026-11-24",
+  "gold_status": "first annotator only (Claude), blind from textbook, primary pages verified on rendered PDF pages; second annotation pending (teacher preferred, else project owner); disagreements will be recorded separately and will not edit this file",
+  "page_numbering": "physical PDF pages = index page_number",
+  "bias_note": "Questions (except those marked question_origin=user) were drafted by the assistant after reviewing earlier retrieval failures; this may bias the set. Not eliminated.",
+  "split": "test",
+  "n_questions": 30,
+  "questions": [
+    {
+      "id": "Q01",
+      "chapter": 1,
+      "style": "C",
+      "question_origin": "assistant",
+      "question": "Comment rendre continue en un point une fonction qui n'y est pas définie ?",
+      "gold": {
+        "primary_pages": [
+          11
+        ],
+        "supporting_pages": [
+          27
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          1
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Definition of the prolongement par continuité (p11 box); résumé p27"
+    },
+    {
+      "id": "Q02",
+      "chapter": 1,
+      "style": "C",
+      "question_origin": "assistant",
+      "question": "Que dire de la limite d'une fonction coincée entre deux autres fonctions qui ont la même limite ?",
+      "gold": {
+        "primary_pages": [
+          13
+        ],
+        "supporting_pages": [
+          14,
+          27
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          1
+        ]
+      },
+      "flags": [
+        "T"
+      ],
+      "confidence": "H",
+      "note": "Théorème: g<=f<=h with the same limit gives the limit (p13); other comparison theorems p14. The book never says \"gendarmes\" or \"coincée\""
+    },
+    {
+      "id": "Q04",
+      "chapter": 2,
+      "style": "S",
+      "question_origin": "assistant",
+      "question": "Comment trouver le point où la courbe d'une fonction change de concavité ?",
+      "gold": {
+        "primary_pages": [
+          44
+        ],
+        "supporting_pages": [
+          43,
+          45,
+          53
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          2
+        ]
+      },
+      "flags": [
+        "T"
+      ],
+      "confidence": "H",
+      "note": "Point d'inflexion (curve crosses its tangent) and theorem: f'' vanishing and changing sign gives an inflexion point (p44). The word \"concavité\" does not appear on these pages; p45 box is the f'-stationary case"
+    },
+    {
+      "id": "Q05",
+      "chapter": 2,
+      "style": "SS",
+      "question_origin": "assistant",
+      "question": "comment on derive sin(2x+1) ? et (3x²-1)^5 ? je melange tout",
+      "gold": {
+        "primary_pages": [
+          42,
+          43,
+          49
+        ],
+        "supporting_pages": [
+          53
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          2
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Usual derivatives incl. sin(ax+b) (p42); f^n rule (p43); composition (g∘f)'=(g'∘f)f' (p49). Two parts, three pages"
+    },
+    {
+      "id": "Q07",
+      "chapter": 3,
+      "style": "S",
+      "question_origin": "assistant",
+      "question": "Une fonction qui ne fait que monter a-t-elle une fonction inverse ?",
+      "gold": {
+        "primary_pages": [
+          65
+        ],
+        "supporting_pages": [
+          67,
+          71
+        ],
+        "supporting_pages_text_read_only": [
+          67,
+          71
+        ],
+        "gold_chapters": [
+          3
+        ]
+      },
+      "flags": [
+        "C"
+      ],
+      "confidence": "H",
+      "note": "Theorem: f strictly monotone on I gives a bijection of I onto f(I) with a réciproque (p65). Continuity is needed for the inverse's continuity, not for existence; the question does not mention it"
+    },
+    {
+      "id": "Q08",
+      "chapter": 3,
+      "style": "C",
+      "question_origin": "assistant",
+      "question": "Comment obtenir la courbe de la fonction réciproque à partir de celle de f ?",
+      "gold": {
+        "primary_pages": [
+          65
+        ],
+        "supporting_pages": [
+          67,
+          71
+        ],
+        "supporting_pages_text_read_only": [
+          67,
+          71
+        ],
+        "gold_chapters": [
+          3
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Item 5 of the theorem box: curves of f and f^-1 symmetric about y = x (p65)"
+    },
+    {
+      "id": "Q09",
+      "chapter": 4,
+      "style": "T",
+      "question_origin": "assistant",
+      "question": "Comment obtenir la courbe de f(x)+k et celle de -f(x) à partir de la courbe de f ?",
+      "gold": {
+        "primary_pages": [
+          82
+        ],
+        "supporting_pages": [
+          90
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          4
+        ]
+      },
+      "flags": [
+        "T"
+      ],
+      "confidence": "H",
+      "note": "NEW question (replaces the withdrawn asymptote question; old label not carried over). Box p82 (rendered): for g(x)=f(x)+k the curve is the image of the curve of f by the translation of vector k·j; for h(x)=-f(x) the curve is the image of C by the axial symmetry of axis (O,i). Terminology: the book says \"translation\" and \"symétrie axiale\" (the question does not). p90 résumé only mentions \"transformations planes\" generically; the p82 activity statements (items 5-6) give no solution"
+    },
+    {
+      "id": "Q11",
+      "chapter": 5,
+      "style": "S",
+      "question_origin": "assistant",
+      "question": "Comment retrouver une fonction quand on connaît sa dérivée ?",
+      "gold": {
+        "primary_pages": [
+          101,
+          102
+        ],
+        "supporting_pages": [
+          109
+        ],
+        "supporting_pages_text_read_only": [
+          109
+        ],
+        "gold_chapters": [
+          5
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Definition of a primitive (p101); all primitives are F + c (Théorème 2, p102); uniqueness with F(a)=b (Théorème 3, p102)"
+    },
+    {
+      "id": "Q12",
+      "chapter": 5,
+      "style": "SS",
+      "question_origin": "assistant",
+      "question": "cest quoi une primitive de 1/x et de cos(2x) svp",
+      "gold": {
+        "primary_pages": [
+          104,
+          119
+        ],
+        "supporting_pages": [
+          126,
+          133
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          5,
+          6
+        ]
+      },
+      "flags": [
+        "C"
+      ],
+      "confidence": "H",
+      "note": "Primitive of cos(ax+b) is (1/a) sin(ax+b) (table p104); ln defined as the primitive of 1/x on ]0,+inf[ vanishing at 1 (p119 box). Over R* the form ln"
+    },
+    {
+      "id": "Q13",
+      "chapter": 6,
+      "style": "N",
+      "question_origin": "assistant",
+      "question": "dérivée de ln(x²+1) et primitive de u'/u",
+      "gold": {
+        "primary_pages": [
+          126
+        ],
+        "supporting_pages": [
+          133
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          6
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "(ln u)' = u'/u theorem and \"Retenons\" box on primitives of u'/u, both on p126; résumé p133"
+    },
+    {
+      "id": "Q14",
+      "chapter": 6,
+      "style": "I",
+      "question_origin": "assistant",
+      "question": "pourquoi le log d'un produit devient une somme ?",
+      "gold": {
+        "primary_pages": [
+          120
+        ],
+        "supporting_pages": [
+          121
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          6
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Propriété fondamentale ln(ab)=ln a + ln b (p120 box); p121 properties for quotient, inverse, powers"
+    },
+    {
+      "id": "Q16",
+      "chapter": 7,
+      "style": "S",
+      "question_origin": "assistant",
+      "question": "Quelle est la fonction qui est égale à sa propre dérivée ?",
+      "gold": {
+        "primary_pages": [
+          148
+        ],
+        "supporting_pages": [
+          157
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          7
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "\"Retenons\" box: exp is differentiable on R and exp'(x)=exp(x)=e^x (p148, rendered and confirmed); résumé p157 (rendered)"
+    },
+    {
+      "id": "Q17",
+      "chapter": 7,
+      "style": "N",
+      "question_origin": "assistant",
+      "question": "dérivée de e^(2x+1) et primitive de x e^(x²)",
+      "gold": {
+        "primary_pages": [
+          151,
+          152
+        ],
+        "supporting_pages": [
+          158
+        ],
+        "supporting_pages_text_read_only": [
+          158
+        ],
+        "gold_chapters": [
+          7
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "(e^u)' = u' e^u (\"Retenons\", p151); primitives of u' e^u are e^u + k (\"Retenons\", p152). One half of the question on each page"
+    },
+    {
+      "id": "Q19",
+      "chapter": 8,
+      "style": "C",
+      "question_origin": "assistant",
+      "question": "Comment calculer l'aire sous une courbe entre deux valeurs de x ?",
+      "gold": {
+        "primary_pages": [
+          180
+        ],
+        "supporting_pages": [
+          182,
+          185
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          8
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Box \"Interprétation géométrique de l'intégrale\": area under the curve = integral of f (f>=0), integral of"
+    },
+    {
+      "id": "Q20",
+      "chapter": 8,
+      "style": "SS",
+      "question_origin": "assistant",
+      "question": "cest quoi la formule de la valeur moyenne d'une fonction sur [a,b]",
+      "gold": {
+        "primary_pages": [
+          176
+        ],
+        "supporting_pages": [
+          177,
+          184
+        ],
+        "supporting_pages_text_read_only": [
+          177,
+          184
+        ],
+        "gold_chapters": [
+          8
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Théorème de la moyenne box: the real 1/(b-a) times the integral of f is the valeur moyenne (p176)"
+    },
+    {
+      "id": "Q21",
+      "chapter": 8,
+      "style": "S",
+      "question_origin": "assistant",
+      "question": "Comment calculer le volume d'un solide obtenu en faisant tourner une courbe autour de l'axe des abscisses ?",
+      "gold": {
+        "primary_pages": [
+          183
+        ],
+        "supporting_pages": [
+          185
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          8
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Théorème admis: V = pi times the integral of f^2 for a rotation about the x axis (p183 box); résumé p185"
+    },
+    {
+      "id": "Q22",
+      "chapter": 9,
+      "style": "C",
+      "question_origin": "assistant",
+      "question": "Comment montrer qu'une suite se rapproche d'un nombre sans calculer directement sa limite ?",
+      "gold": {
+        "primary_pages": [
+          203
+        ],
+        "supporting_pages": [
+          205,
+          211
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          9
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Théorème admis: decreasing and bounded below, or increasing and bounded above, implies convergent (p203 box); solved example p205; résumé p211"
+    },
+    {
+      "id": "Q24",
+      "chapter": 10,
+      "style": "C",
+      "question_origin": "assistant",
+      "question": "Comment mesurer la distance entre l'origine et le point qui représente un nombre complexe ?",
+      "gold": {
+        "primary_pages": [
+          225
+        ],
+        "supporting_pages": [
+          233
+        ],
+        "supporting_pages_text_read_only": [
+          233
+        ],
+        "gold_chapters": [
+          10
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Definition of the module and"
+    },
+    {
+      "id": "Q25",
+      "chapter": 10,
+      "style": "SS",
+      "question_origin": "user",
+      "question": "comment je peux écrire un nombre complexe sous forme exponentielle ? je sais pas comment trouver le module et l'argument",
+      "gold": {
+        "primary_pages": [
+          225,
+          228,
+          229
+        ],
+        "supporting_pages": [
+          234,
+          235
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          10
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Module (p225); r, theta, a = r cos(theta), b = r sin(theta) and the trigonometric form (p228); e^(i theta) = cos + i sin and z = r e^(i theta) (p229); résumé p234 (r = sqrt(a²+b²), cos = a/r, sin = b/r), p235. Three-part question"
+    },
+    {
+      "id": "Q26",
+      "chapter": 10,
+      "style": "T",
+      "question_origin": "assistant",
+      "question": "Comment savoir si deux vecteurs du plan sont perpendiculaires avec les nombres complexes ?",
+      "gold": {
+        "primary_pages": [
+          232
+        ],
+        "supporting_pages": [
+          231,
+          235
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          10
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Box p232: u and v colinear iff z/z' real; orthogonal iff z/z' purely imaginary. p231 real/imaginary criteria through arg z; résumé p235"
+    },
+    {
+      "id": "Q28",
+      "chapter": 11,
+      "style": "S",
+      "question_origin": "assistant",
+      "question": "Comment trouver tous les nombres dont le cube vaut 1 ?",
+      "gold": {
+        "primary_pages": [
+          247
+        ],
+        "supporting_pages": [
+          248,
+          250
+        ],
+        "supporting_pages_text_read_only": [
+          248,
+          250
+        ],
+        "gold_chapters": [
+          11
+        ]
+      },
+      "flags": [
+        "T",
+        "C"
+      ],
+      "confidence": "H",
+      "note": "Theorem: z^n = Z has n solutions r^(1/n) e^(i(theta+2k pi)/n) (p247 box); with Z = 1 this gives the cube roots. The cube roots of unity appear only in an activity statement (p248). The book says \"racines cubiques de l'unité\""
+    },
+    {
+      "id": "Q29",
+      "chapter": 12,
+      "style": "SS",
+      "question_origin": "assistant",
+      "question": "comment savoir si 2 droites dans l'espace se coupent ou pas ??",
+      "gold": {
+        "primary_pages": [
+          262
+        ],
+        "supporting_pages": [
+          269
+        ],
+        "supporting_pages_text_read_only": [
+          269
+        ],
+        "gold_chapters": [
+          12
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Table of the relative positions of two lines (parallel, coincident, secant, not coplanar) with vector and intersection criteria"
+    },
+    {
+      "id": "Q30",
+      "chapter": 12,
+      "style": "S",
+      "question_origin": "assistant",
+      "question": "Comment trouver l'équation d'un plan connaissant un point et un vecteur perpendiculaire à ce plan ?",
+      "gold": {
+        "primary_pages": [
+          280
+        ],
+        "supporting_pages": [
+          296
+        ],
+        "supporting_pages_text_read_only": [
+          296
+        ],
+        "gold_chapters": [
+          12,
+          13
+        ]
+      },
+      "flags": [
+        "C"
+      ],
+      "confidence": "H",
+      "note": "Box: the plane through A with normal N is the set of M with AM . N = 0; box: (a,b,c) is a normal vector of ax+by+cz+d=0. The plane topic starts in ch12, the normal-vector box is in ch13"
+    },
+    {
+      "id": "Q31",
+      "chapter": 13,
+      "style": "C",
+      "question_origin": "assistant",
+      "question": "Quel calcul donne un vecteur perpendiculaire à deux vecteurs de l'espace ?",
+      "gold": {
+        "primary_pages": [
+          283
+        ],
+        "supporting_pages": [
+          296,
+          297
+        ],
+        "supporting_pages_text_read_only": [
+          296,
+          297
+        ],
+        "gold_chapters": [
+          13
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Definition of the produit vectoriel: w is normal to the plane (ABC) (p283 box)"
+    },
+    {
+      "id": "Q33",
+      "chapter": 13,
+      "style": "SS",
+      "question_origin": "user",
+      "question": "si on me donne le centre et un point d'une sphere, comment je trouve son equation ?",
+      "gold": {
+        "primary_pages": [
+          292
+        ],
+        "supporting_pages": [
+          293,
+          298
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          13
+        ]
+      },
+      "flags": [
+        "C"
+      ],
+      "confidence": "H",
+      "note": "Box: sphere of centre I(a,b,c) and radius R has equation (x-a)²+(y-b)²+(z-c)²=R² (p292). The book never states that R = IA when a point of the sphere is given (activity p293 handles a diameter)"
+    },
+    {
+      "id": "Q35",
+      "chapter": 14,
+      "style": "S",
+      "question_origin": "assistant",
+      "question": "Deux événements sans influence l'un sur l'autre : comment le vérifier par le calcul ?",
+      "gold": {
+        "primary_pages": [
+          316
+        ],
+        "supporting_pages": [
+          324
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          14
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Definition: A and B independent iff p(A∩B)=p(A)p(B) (p316 box)"
+    },
+    {
+      "id": "Q36",
+      "chapter": 14,
+      "style": "SS",
+      "question_origin": "assistant",
+      "question": "cest quoi la formule de bayes et quand on l'utilise",
+      "gold": {
+        "primary_pages": [
+          321
+        ],
+        "supporting_pages": [
+          324
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          14
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Principe des probabilités totales and Formule de Bayes (p321 boxes); résumé p324"
+    },
+    {
+      "id": "Q37",
+      "chapter": 15,
+      "style": "C",
+      "question_origin": "assistant",
+      "question": "Quelle loi décrit un temps d'attente avant une panne, quand l'appareil ne vieillit pas ?",
+      "gold": {
+        "primary_pages": [
+          351,
+          352
+        ],
+        "supporting_pages": [
+          356
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          15
+        ]
+      },
+      "flags": [
+        "T"
+      ],
+      "confidence": "H",
+      "note": "Definition and \"durée de vie\" example of the loi exponentielle (p351); box with p(X>s+t / X>s)=p(X>t)=e^(-lambda t) (p352). The words \"ne vieillit pas\" do not appear; the match is the absence-of-memory property"
+    },
+    {
+      "id": "Q38",
+      "chapter": 15,
+      "style": "N",
+      "question_origin": "assistant",
+      "question": "E(X) et V(X) pour une loi B(n,p)",
+      "gold": {
+        "primary_pages": [
+          343
+        ],
+        "supporting_pages": [
+          354
+        ],
+        "supporting_pages_text_read_only": [
+          354
+        ],
+        "gold_chapters": [
+          15
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Loi binomiale box: E(X)=np, V(X)=np(1-p) (p343)"
+    },
+    {
+      "id": "Q40",
+      "chapter": 16,
+      "style": "S",
+      "question_origin": "assistant",
+      "question": "Comment mesurer si deux variables sont liées linéairement dans une série statistique ?",
+      "gold": {
+        "primary_pages": [
+          376,
+          377
+        ],
+        "supporting_pages": [
+          383
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          16
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Definition of the coefficient de corrélation linéaire (p376 box); interpretation for"
+    }
+  ]
+}

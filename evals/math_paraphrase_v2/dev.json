@@ -1,0 +1,249 @@
+{
+  "dataset": "math_paraphrase_v2",
+  "language": "fr",
+  "created": "2026-11-24",
+  "gold_status": "first annotator only (Claude), blind from textbook, primary pages verified on rendered PDF pages; second annotation pending (teacher preferred, else project owner); disagreements will be recorded separately and will not edit this file",
+  "page_numbering": "physical PDF pages = index page_number",
+  "bias_note": "Questions (except those marked question_origin=user) were drafted by the assistant after reviewing earlier retrieval failures; this may bias the set. Not eliminated.",
+  "split": "dev",
+  "n_questions": 10,
+  "questions": [
+    {
+      "id": "Q03",
+      "chapter": 1,
+      "style": "SS",
+      "question_origin": "assistant",
+      "question": "comment on montre qu'une fonction est continue en un point ? je comprends pas la limite a gauche et a droite",
+      "gold": {
+        "primary_pages": [
+          10
+        ],
+        "supporting_pages": [
+          19
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          1
+        ]
+      },
+      "flags": [
+        "C"
+      ],
+      "confidence": "H",
+      "note": "Box \"Théorèmes\" p10: continuity at x0 iff lim f = f(x0); continuous at x0 iff continuous on the right and on the left. No further explanation of left/right limits in the course body. p19 is continuity on intervals"
+    },
+    {
+      "id": "Q06",
+      "chapter": 2,
+      "style": "S",
+      "question_origin": "assistant",
+      "question": "Comment majorer l'écart entre f(a) et f(b) quand on connaît une borne de la dérivée ?",
+      "gold": {
+        "primary_pages": [
+          51
+        ],
+        "supporting_pages": [
+          50,
+          53
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          2
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Inégalités des accroissements finis m(b-a)<=f(b)-f(a)<=M(b-a) and corollary"
+    },
+    {
+      "id": "Q10",
+      "chapter": 4,
+      "style": "T",
+      "question_origin": "assistant",
+      "question": "Comment montrer qu'un point est centre de symétrie de la courbe d'une fonction ?",
+      "gold": {
+        "primary_pages": [
+          80,
+          90
+        ],
+        "supporting_pages": [
+          84
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          4
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Criterion for a centre of symmetry W(a,b): f(2a-x)=2b-f(x), 2a-x in D (box p80, résumé p90); p84 activity statements"
+    },
+    {
+      "id": "Q15",
+      "chapter": 6,
+      "style": "C",
+      "question_origin": "assistant",
+      "question": "Comment s'appelle la fonction définie sur les réels strictement positifs qui transforme un produit en somme ?",
+      "gold": {
+        "primary_pages": [
+          119,
+          120
+        ],
+        "supporting_pages": [
+          121
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          6
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Revised wording. ln defined p119 (box); product-to-sum property p120 (box)"
+    },
+    {
+      "id": "Q18",
+      "chapter": 7,
+      "style": "S",
+      "question_origin": "assistant",
+      "question": "Comment définir 2^x quand x n'est pas un entier ?",
+      "gold": {
+        "primary_pages": [
+          152
+        ],
+        "supporting_pages": [
+          153
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          7
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Definition box: for a > 0, a^x = e^(x ln a) for all real x (p152); p153 holds activity statements on the laws of a^x and the definition of x^r"
+    },
+    {
+      "id": "Q23",
+      "chapter": 9,
+      "style": "SS",
+      "question_origin": "user",
+      "question": "comment on montre qu'une suite est croissante ou decroissante ? je sais jamais quelle methode prendre",
+      "gold": {
+        "primary_pages": [
+          198
+        ],
+        "supporting_pages": [
+          197,
+          199,
+          210
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          9
+        ]
+      },
+      "flags": [
+        "C"
+      ],
+      "confidence": "H",
+      "note": "NEW question (replaces the withdrawn induction question). Box \"Techniques d'étude de la monotonie d'une suite\" (p198, rendered): to study monotonicity use one of (1) the sign of u(n+1)-u(n), (2) a proof by induction, (3) compare u(n+1)/u(n) to 1 when all terms are non-zero and of the same sign, with the rules \"ratio >= 1 gives increasing, ratio <= 1 gives decreasing\" for strictly positive terms. This gives the choice of methods and the conditions of the third one. Coverage limit: the book does not give a rule for picking among methods beyond those conditions; p199 (solved exercise) shows the difference method on n²/3^n and on a sum, and the ratio method on e^-n, which illustrates the choice. p197 defines increasing/decreasing; p210 repeats the box in the résumé. The p198 activities (4-6) are statements without solutions"
+    },
+    {
+      "id": "Q27",
+      "chapter": 11,
+      "style": "T",
+      "question_origin": "user",
+      "question": "Comment résoudre une équation du second degré dans C quand son discriminant est négatif ?",
+      "gold": {
+        "primary_pages": [
+          245,
+          246
+        ],
+        "supporting_pages": [
+          250
+        ],
+        "supporting_pages_text_read_only": [
+          250
+        ],
+        "gold_chapters": [
+          11
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Revised wording. General solutions with lambda a square root of the discriminant (p245 box); Delta<0 with real coefficients: conjugate solutions (-b ± i sqrt(-Delta))/2a (p246 box)"
+    },
+    {
+      "id": "Q32",
+      "chapter": 13,
+      "style": "T",
+      "question_origin": "assistant",
+      "question": "Comment calculer le volume d'un tétraèdre avec des vecteurs ?",
+      "gold": {
+        "primary_pages": [
+          298
+        ],
+        "supporting_pages": [
+          288,
+          289
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          13
+        ]
+      },
+      "flags": [
+        "C"
+      ],
+      "confidence": "H",
+      "note": "Résumé: volume of a tetrahedron = (1/6)"
+    },
+    {
+      "id": "Q34",
+      "chapter": 14,
+      "style": "I",
+      "question_origin": "assistant",
+      "question": "comment calculer la proba d'un événement sachant qu'un autre est déjà arrivé ?",
+      "gold": {
+        "primary_pages": [
+          315
+        ],
+        "supporting_pages": [
+          314,
+          324
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          14
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Definition of p(A/B) = p(A∩B)/p(B) (p315 box); p314 introductory activity; résumé p324"
+    },
+    {
+      "id": "Q39",
+      "chapter": 16,
+      "style": "SS",
+      "question_origin": "assistant",
+      "question": "on me demande un ajustement affine mais jai pas compris comment placer G1 et G2",
+      "gold": {
+        "primary_pages": [
+          373,
+          374
+        ],
+        "supporting_pages": [
+          383
+        ],
+        "supporting_pages_text_read_only": [],
+        "gold_chapters": [
+          16
+        ]
+      },
+      "flags": [],
+      "confidence": "H",
+      "note": "Méthode de Mayer: split the cloud, points moyens G1, G2, droite (G1G2) passing through G (box starting p373, continued p374); résumé p383"
+    }
+  ]
+}

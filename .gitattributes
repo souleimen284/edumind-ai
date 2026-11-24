@@ -1,0 +1,3 @@
+evals/math_paraphrase_v2/*.json -text
+evals/math_paraphrase_v2/*.sha256 -text
+evals/math_retrieval/sensitivity_v3_v4_posthoc.json -text
