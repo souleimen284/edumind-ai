@@ -233,35 +233,41 @@ def _top_pool(config: Config) -> int:
     return max(config.pool, 10)
 
 
+def rank_one(config: Config, question: str, pages: list[int], bm25, matrix, embedder) -> list[int]:
+    """Ranked chunk indices for one question under one configuration (no truncation to 10)."""
+    lists = []
+    pool = _top_pool(config)
+    if config.mode in ("hybrid", "dense"):
+        vector = embedder.encode([question], is_query=True)[0]
+        if config.dedup == "pre":
+            dense = dedup_pages(dense_ranking(vector, matrix, len(pages)), pages)[:config.pool]
+        else:
+            dense = dense_ranking(vector, matrix, pool if config.mode == "hybrid" else 10)
+        lists.append(dense[:config.pool] if config.mode == "hybrid" else dense)
+    if config.mode in ("hybrid", "bm25"):
+        sparse = bm25_ranking(question, bm25, config.fold_accents_bm25,
+                              len(pages) if config.dedup == "pre" else pool)
+        if config.dedup == "pre":
+            sparse = dedup_pages(sparse, pages)[:config.pool]
+        lists.append(sparse[:config.pool] if config.mode == "hybrid" else sparse[:10])
+    ranked = rrf(lists, config.rrf_k) if len(lists) > 1 else lists[0]
+    if config.dedup == "post":
+        ranked = dedup_pages(ranked, pages)
+    return ranked
+
+
 def run_config(config, questions, chunks, embedders, bm25_cache, dense_cache, repeat_latency: int = 1):
     """Rank every dev question under one configuration. Returns per-question rows + latency."""
     pages = [c["metadata"]["page_number"] for c in chunks]
     rows, latencies = [], []
-    texts_for_bm25 = bm25_cache[(config.bm25_text, config.fold_accents_bm25)]
+    bm25 = bm25_cache[(config.bm25_text, config.fold_accents_bm25)]
     matrix = dense_cache[(config.model, config.text)] if config.mode != "bm25" else None
     embedder = embedders[config.model] if config.mode != "bm25" else None
     for q in questions:
         gold = q["gold"]
         start = time.perf_counter()
         for _ in range(repeat_latency):
-            lists = []
-            pool = _top_pool(config)
-            if config.mode in ("hybrid", "dense"):
-                vector = embedder.encode([q["question"]], is_query=True)[0]
-                dense = dense_ranking(vector, matrix, pool if config.mode == "hybrid" else 10)
-                if config.dedup == "pre":
-                    dense = dedup_pages(dense_ranking(vector, matrix, len(pages)), pages)[:config.pool]
-                lists.append(dense[:config.pool] if config.mode == "hybrid" else dense)
-            if config.mode in ("hybrid", "bm25"):
-                sparse = bm25_ranking(q["question"], texts_for_bm25, config.fold_accents_bm25,
-                                      len(pages) if config.dedup == "pre" else pool)
-                if config.dedup == "pre":
-                    sparse = dedup_pages(sparse, pages)[:config.pool]
-                lists.append(sparse[:config.pool] if config.mode == "hybrid" else sparse[:10])
-            ranked = rrf(lists, config.rrf_k) if len(lists) > 1 else lists[0]
-            if config.dedup == "post":
-                ranked = dedup_pages(ranked, pages)
-            ranked = ranked[:10]
+            ranked = rank_one(config, q["question"], pages, bm25, matrix, embedder)[:10]
         latencies.append((time.perf_counter() - start) * 1000 / repeat_latency)
         row = question_row(ranked, pages, gold["primary_pages"], gold["gold_chapters"])
         row["id"] = q["id"]

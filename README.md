@@ -195,3 +195,14 @@ python scripts\demo_adaptive.py
 Full documentation of the architecture, rules, API, configuration and tests: [`docs/milestone5.md`](docs/milestone5.md). Real example profiles, recommendations and adapted tutor behavior: `docs/examples/`.
 
 Behavior changes from Milestone 4: one correct answer is now `insufficient_data` rather than `strong`, and quiz `difficulty` defaults to adaptive instead of `medium`. Authentication is still not implemented, so do not expose this development API to untrusted users.
+
+
+## Milestone 6: mathematical RAG (status and commands)
+
+Milestone 6 is **not complete**: the second annotation, a real Gemini Vision check and the dense dev diagnostics need you (see `docs/milestone6-final.md`, sections 1, 6, 7). Implemented: native formula extraction, structured math blocks, math-aware chunking, math-aware tutoring (typed context with page citations and honest notes, validated quizzes, equivalence-aware grading), an offline audit, dev-only diagnostics and a protocol-guarded sealed evaluation. Math mode activates only for chunks indexed with the math profile; other courses behave as before.
+
+```powershell
+python -m pytest -q
+python scripts/audit_m6_artifacts.py
+.\scripts\run_dev_diagnostics.bat
+```

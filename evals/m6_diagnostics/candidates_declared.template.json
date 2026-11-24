@@ -1,0 +1,29 @@
+{
+  "_comment": "TEMPLATE ONLY. Copy to candidates_declared.json, edit, COMMIT it, then run python -m edumind.math.sealed_eval. At most two candidates. Config fields are those of dev_diagnostics.Config.",
+  "baseline": {
+    "name": "B0_baseline",
+    "factor": "baseline",
+    "model": "minilm",
+    "text": "as_indexed",
+    "bm25_text": "as_indexed",
+    "fold_accents_bm25": false,
+    "pool": 10,
+    "rrf_k": 60,
+    "dedup": "none",
+    "mode": "hybrid"
+  },
+  "candidates": [
+    {
+      "name": "C_example_pool30_dedup",
+      "factor": "combo",
+      "model": "minilm",
+      "text": "as_indexed",
+      "bm25_text": "as_indexed",
+      "fold_accents_bm25": false,
+      "pool": 30,
+      "rrf_k": 60,
+      "dedup": "post",
+      "mode": "hybrid"
+    }
+  ]
+}
