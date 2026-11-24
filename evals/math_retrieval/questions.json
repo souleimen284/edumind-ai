@@ -1,0 +1,254 @@
+{
+ "version": 1,
+ "course_id": "math",
+ "source_pdf": "math_bac technique_book.pdf",
+ "page_numbering": "physical PDF page, 1-392 (identical to the page_number metadata in both indexes)",
+ "relevance_rule": "A page is relevant if it states or defines the asked concept, gives the asked formula/theorem, or shows the method (course box, worked example or course summary). Pages that only reuse the concept in exercise statements are NOT relevant. A retrieved chunk is a hit when its page_number is in gold_pages.",
+ "how_gold_was_made": "One annotator (Claude) searched the raw PyMuPDF text of the PDF page by page by keyword and read the matching pages. No structure.jsonl, chunk file or index output was used. Formula glyphs are not extractable as text, so pages were chosen from surrounding words, headings and course-summary pages.",
+ "questions": [
+  {
+   "id": "D1",
+   "category": "definition",
+   "question": "Qu'est-ce qu'une primitive d'une fonction sur un intervalle ?",
+   "gold_pages": [
+    101
+   ],
+   "note": "Definition of a primitive (ch.5)"
+  },
+  {
+   "id": "D2",
+   "category": "definition",
+   "question": "Comment est définie la fonction logarithme népérien ?",
+   "gold_pages": [
+    119
+   ],
+   "note": "ln defined as the primitive of 1/x vanishing at 1 (ch.6)"
+  },
+  {
+   "id": "D3",
+   "category": "definition",
+   "question": "Quand dit-on qu'une suite est convergente ?",
+   "gold_pages": [
+    201,
+    210
+   ],
+   "note": "Definition p201; course summary p210 (ch.9)"
+  },
+  {
+   "id": "D4",
+   "category": "definition",
+   "question": "Qu'est-ce que le module d'un nombre complexe ?",
+   "gold_pages": [
+    225,
+    233
+   ],
+   "note": "Definition p225; summary p233 (ch.10)"
+  },
+  {
+   "id": "T1",
+   "category": "theorem",
+   "question": "Énoncer le théorème des valeurs intermédiaires.",
+   "gold_pages": [
+    22,
+    28
+   ],
+   "note": "Statement p22; summary p28 (ch.1)"
+  },
+  {
+   "id": "T2",
+   "category": "theorem",
+   "question": "Quelle est la dérivée de la composée de deux fonctions ?",
+   "gold_pages": [
+    49,
+    53
+   ],
+   "note": "Composition theorem p49; summary p53 (ch.2)"
+  },
+  {
+   "id": "T3",
+   "category": "theorem",
+   "question": "Quelles sont les limites de ln x en 0 et en +∞ et les croissances comparées ?",
+   "gold_pages": [
+    122,
+    132
+   ],
+   "note": "Limits of ln p122; summary p132 (ch.6)"
+  },
+  {
+   "id": "T4",
+   "category": "theorem",
+   "question": "Quelle est la formule de Moivre ?",
+   "gold_pages": [
+    230,
+    235
+   ],
+   "note": "De Moivre formula p230; summary p235 (ch.10)"
+  },
+  {
+   "id": "F1",
+   "category": "formula_lookup",
+   "question": "formule d'intégration par parties",
+   "gold_pages": [
+    177,
+    184
+   ],
+   "note": "Integration by parts theorem p177; summary p184 (ch.8)"
+  },
+  {
+   "id": "F2",
+   "category": "formula_lookup",
+   "question": "expression du produit scalaire de deux vecteurs dans une base orthonormée de l'espace",
+   "gold_pages": [
+    278,
+    296
+   ],
+   "note": "Scalar product in space p278; summary p296 (ch.13)"
+  },
+  {
+   "id": "F3",
+   "category": "formula_lookup",
+   "question": "formule de la variance et de l'écart-type d'une variable aléatoire",
+   "gold_pages": [
+    338,
+    341
+   ],
+   "note": "Variance/standard deviation definitions p338, p341 (ch.15)"
+  },
+  {
+   "id": "F4",
+   "category": "formula_lookup",
+   "question": "formule du coefficient de corrélation linéaire d'une série double",
+   "gold_pages": [
+    376,
+    383
+   ],
+   "note": "Linear correlation coefficient p376; summary p383 (ch.16)"
+  },
+  {
+   "id": "E1",
+   "category": "method",
+   "question": "Comment étudier les variations d'une fonction et dresser son tableau de variation ?",
+   "gold_pages": [
+    82,
+    83,
+    85,
+    90
+   ],
+   "note": "Worked function studies p82, p83, p85; summary p90 (ch.4)"
+  },
+  {
+   "id": "E2",
+   "category": "method",
+   "question": "Comment résoudre une équation du second degré à coefficients complexes ?",
+   "gold_pages": [
+    245,
+    246,
+    250
+   ],
+   "note": "Discriminant method p245, p246; summary p250 (ch.11)"
+  },
+  {
+   "id": "E3",
+   "category": "method",
+   "question": "Comment calculer l'aire d'une partie du plan délimitée par deux courbes à l'aide d'une intégrale ?",
+   "gold_pages": [
+    182,
+    183,
+    185
+   ],
+   "note": "Area between curves p182, p183; summary p185 (ch.8)"
+  },
+  {
+   "id": "E4",
+   "category": "method",
+   "question": "Comment étudier une suite définie par une relation de récurrence u(n+1) = f(u(n)) ?",
+   "gold_pages": [
+    204,
+    205,
+    211
+   ],
+   "note": "Recurrence sequences convergence p204, p205; summary p211 (ch.9)"
+  },
+  {
+   "id": "V1",
+   "category": "paraphrase",
+   "question": "Comment prouver qu'une équation f(x) = 0 n'a qu'une seule racine sur un intervalle ?",
+   "gold_pages": [
+    64,
+    70,
+    71
+   ],
+   "note": "Continuous strictly monotone theorem p64; bijection theorem p70-71 (ch.3). Wording avoids 'solution unique'"
+  },
+  {
+   "id": "V2",
+   "category": "paraphrase",
+   "question": "Comment calculer la distance entre un point et un plan dans l'espace ?",
+   "gold_pages": [
+    281,
+    296
+   ],
+   "note": "Distance point-plane p281; summary p296 (ch.12-13)"
+  },
+  {
+   "id": "V3",
+   "category": "paraphrase",
+   "question": "Quelle est la probabilité d'obtenir exactement k succès en n épreuves identiques et indépendantes ?",
+   "gold_pages": [
+    343,
+    354
+   ],
+   "note": "Binomial law p343; summary p354 (ch.15). Wording avoids 'loi binomiale'"
+  },
+  {
+   "id": "V4",
+   "category": "paraphrase",
+   "question": "Comment trouver la droite qui approche le mieux un nuage de points ?",
+   "gold_pages": [
+    375,
+    377,
+    383
+   ],
+   "note": "Regression line p375, p377; summary p383 (ch.16). Wording avoids 'droite de régression'"
+  },
+  {
+   "id": "P1",
+   "category": "probability",
+   "question": "Quelle est la définition de la probabilité conditionnelle de A sachant B ?",
+   "gold_pages": [
+    314,
+    315
+   ],
+   "note": "Conditional probability p314-315 (ch.14)"
+  },
+  {
+   "id": "P2",
+   "category": "probability",
+   "question": "Énoncer la formule des probabilités totales.",
+   "gold_pages": [
+    321,
+    324
+   ],
+   "note": "Total probability p321; summary p324 (ch.14)"
+  },
+  {
+   "id": "P3",
+   "category": "probability",
+   "question": "Quelle est la définition de l'espérance mathématique d'une variable aléatoire ?",
+   "gold_pages": [
+    338,
+    354
+   ],
+   "note": "Expectation p338; summary p354 (ch.15)"
+  },
+  {
+   "id": "P4",
+   "category": "probability",
+   "question": "Quand deux événements sont-ils indépendants ?",
+   "gold_pages": [
+    316
+   ],
+   "note": "Independent events definition p316 (ch.14)"
+  }
+ ]
+}
