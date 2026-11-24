@@ -1,0 +1,217 @@
+{
+  "artifact_sha256": {
+    "math_bac_technique_book.chunks.jsonl": "5f7e1738d4349dbce29df6a80a3416125603aa1ba79de8fb46c434f707df775e",
+    "math_bac_technique_book.native_vision.jsonl": "b63de4eb12d7eec0955a2eb2a49f45142dfacc579a49044259980849fa0ef50b",
+    "math_bac_technique_book.structure.jsonl": "e6a4fc38f3048308ae39a7558a9d51f5dd380b1dfc8238220d25cf874ffd1cb9"
+  },
+  "backup": {
+    "backup_exists": true,
+    "backup_sqlite_bytes": 7966720,
+    "backup_sqlite_sha256": "f86e8f4567b3752708d4957635ab955963b3c37cde49bb49a5774d713fc3f5c4"
+  },
+  "index_vs_chunk_file": {
+    "chunk_file_chunks": 1650,
+    "index_profiles": {
+      "math": 1650
+    },
+    "indexed_chunks": 1650,
+    "prefixes": {
+      "math:a7c1a8107e69b28f": 1650
+    },
+    "texts_identical_multiset": true
+  },
+  "phase2_native_extraction": {
+    "backends": {
+      "native": 392
+    },
+    "integral_sqrt_sum_items": 205,
+    "integral_sqrt_sum_items_reliable": 32,
+    "item_source": {
+      "native": 11564
+    },
+    "item_status": {
+      "reliable": 1116,
+      "requires_vision": 7659,
+      "uncertain": 2789
+    },
+    "items": 11564,
+    "latex_items_total": 153,
+    "page_status": {
+      "clean": 15,
+      "native_ok": 2,
+      "needs_vision": 375
+    },
+    "pages": 392,
+    "provenance_complete_items": 11564,
+    "symbol_status": {
+      "arrow": {
+        "items": 800,
+        "reliable": 5,
+        "requires_vision": 192,
+        "uncertain": 603
+      },
+      "geq": {
+        "items": 116,
+        "reliable": 20,
+        "requires_vision": 68,
+        "uncertain": 28
+      },
+      "infinity": {
+        "items": 751,
+        "reliable": 159,
+        "requires_vision": 279,
+        "uncertain": 313
+      },
+      "integral": {
+        "items": 169,
+        "reliable": 25,
+        "requires_vision": 61,
+        "uncertain": 83
+      },
+      "leq": {
+        "items": 252,
+        "reliable": 44,
+        "requires_vision": 139,
+        "uncertain": 69
+      },
+      "pi": {
+        "items": 292,
+        "reliable": 27,
+        "requires_vision": 231,
+        "uncertain": 34
+      },
+      "sqrt": {
+        "items": 0
+      },
+      "sum": {
+        "items": 36,
+        "reliable": 7,
+        "requires_vision": 16,
+        "uncertain": 13
+      }
+    },
+    "violations": {
+      "item_page_differs_from_record_page": 0,
+      "latex_present_but_not_validated": 0,
+      "marker_item_not_flagged": 0,
+      "reliable_with_invalid_latex": 0,
+      "reliable_with_private_glyph_marker": 0,
+      "reliable_without_evidence": 0,
+      "uncertain_or_vision_without_reason": 0
+    },
+    "vision_validated_items": 0
+  },
+  "phase3_structure": {
+    "block_status": {
+      "no_math": 259,
+      "reliable": 44,
+      "requires_vision": 884,
+      "uncertain": 44
+    },
+    "block_types": {
+      "activity": 432,
+      "application": 4,
+      "comment": 9,
+      "corollary": 9,
+      "definition": 34,
+      "example": 18,
+      "exercise": 328,
+      "heading": 223,
+      "method": 2,
+      "notation": 2,
+      "property": 23,
+      "remark": 11,
+      "solution": 22,
+      "summary": 22,
+      "text": 33,
+      "theorem": 58,
+      "vocabulary": 1
+    },
+    "blocks": 1231,
+    "blocks_without_bbox": 0,
+    "blocks_without_chapter": 3,
+    "blocks_without_pages": 0,
+    "chapter_number_to_titles": {
+      "1": [
+        "Limite et continuité",
+        "Nombres Complexes"
+      ],
+      "2": [
+        "Dérivabilité",
+        "Equations à coefficients complexes"
+      ],
+      "3": [
+        "Droites et plans dans l’Espace",
+        "Fonction continue et strictement monotone"
+      ],
+      "4": [
+        "Etude de Fonctions",
+        "Produit scalaire, Produit vectoriel et Produit mixte dans l’espace"
+      ],
+      "5": [
+        "Fonctions primitives",
+        "Probabilité sur un ensemble fini"
+      ],
+      "6": [
+        "Fonctions logarithmes",
+        "Variables aléatoires réelles"
+      ],
+      "7": [
+        "Fonctions exponentielles",
+        "Statistiques"
+      ],
+      "8": [
+        "Calcul intégral"
+      ],
+      "9": [
+        "Suites réelles"
+      ]
+    },
+    "chapters": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "duplicate_block_ids": 0,
+    "pages_out_of_range": 0,
+    "related_ids_dangling": 0
+  },
+  "phase4_chunks": {
+    "chapters_covered": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "chunk_status": {
+      "no_math": 245,
+      "reliable": 96,
+      "requires_vision": 1202,
+      "uncertain": 107
+    },
+    "chunks": 1650,
+    "duplicate_chunk_texts": 0,
+    "mismatches_with_structure": {},
+    "pages_without_any_chunk": [
+      2
+    ],
+    "pieces_min_median_max": [
+      21,
+      182,
+      256
+    ],
+    "recorded_over_limit": 0,
+    "split_formula_units": 0
+  }
+}
