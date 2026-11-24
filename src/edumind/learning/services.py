@@ -7,6 +7,9 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
+from edumind.math.compare import compare_answers
+from edumind.math.quiz import QUIZ_RULES, validate_math_quiz
+from edumind.math.tutoring import build_math_context, is_math_results
 from edumind.rag.context_builder import build_context
 from edumind.rag.providers import LLMProvider
 from edumind.retrieval.hybrid_retriever import HybridRetriever
@@ -30,7 +33,7 @@ def _parse_json(raw: str) -> dict:
 MAX_QUESTION_SCORE = 10.0
 
 
-def short_answer_prompt(question: QuizQuestion, submitted: str) -> str:
+def short_answer_prompt(question: QuizQuestion, submitted: str, check_note: str = "") -> str:
     return f"""You are grading a high-school student's short answer.
 Grade the meaning of the answer against the reference answer, not its wording.
 
@@ -38,7 +41,7 @@ Question: {question.question_text}
 Reference answer: {question.expected_answer}
 Reference explanation: {question.explanation}
 Student answer: {submitted}
-
+{check_note}
 Rubric (score from 0 to 10):
 - 10: every key idea of the reference answer is present and correct.
 - 7-9: the key ideas are present, with a minor omission or imprecision.
@@ -49,6 +52,9 @@ Rubric (score from 0 to 10):
 Rules:
 - Accept equivalent notation, phrasing, or language (French or English).
 - Do not penalize spelling mistakes that do not change the meaning.
+- For mathematics, judge the reasoning and the result, not the formatting: equivalent expressions are equally correct.
+  When the answer is wrong, the feedback must name the specific error (for example a sign error, a missing term,
+  a wrong formula or a wrong assumption) and the first incorrect step if the student showed their work.
 - missing_concepts lists the key ideas from the reference answer that the student
   did not state correctly; it is empty when nothing is missing.
 
@@ -100,7 +106,8 @@ class QuizService:
         results = self.retriever.retrieve(query, request.course_id, max(request.question_count * 2, 5))
         if not results:
             raise ValueError("The course does not contain enough material to generate a quiz")
-        context = build_context(results)
+        math_mode = is_math_results(results)
+        context = build_math_context(results) if math_mode else build_context(results)
         difficulty, difficulty_reason = self.choose_difficulty(request)
         prompt = (
             f"Generate exactly {request.question_count} unique grounded questions as JSON. "
@@ -109,12 +116,32 @@ class QuizService:
             "Return {\"title\": string, \"questions\": [question objects]}. Each object must contain "
             "question_text, question_type, topic, difficulty, options, expected_answer, explanation, "
             "correct_option, source_filename, source_page. Use only the context and cite its page.\n"
-            f"Context:\n{context}"
+            + (QUIZ_RULES + "\n" if math_mode else "")
+            + f"Context:\n{context}"
         )
-        try:
-            quiz_data = GeneratedQuiz.model_validate(_parse_json(self.llm.generate(prompt)))
-        except Exception as error:
-            raise RuntimeError("LLM returned an invalid quiz") from error
+        validation = None
+        attempts = 2 if math_mode else 1
+        feedback = ""
+        for attempt in range(attempts):
+            try:
+                quiz_data = GeneratedQuiz.model_validate(_parse_json(self.llm.generate(prompt + feedback)))
+            except Exception as error:
+                if math_mode and attempt + 1 < attempts:
+                    feedback = "\nThe previous reply was not valid quiz JSON for the schema; follow the format exactly."
+                    continue
+                raise RuntimeError("LLM returned an invalid quiz") from error
+            if not math_mode:
+                break
+            if len(quiz_data.questions) != request.question_count:
+                break  # reported below as before
+            validation = validate_math_quiz(quiz_data.questions, results, self.llm)
+            if validation.ok:
+                break
+            if attempt + 1 < attempts:
+                feedback = ("\nYour previous attempt had these problems; fix them and regenerate:\n- "
+                            + "\n- ".join(validation.problems))
+        if validation is not None and not validation.ok:
+            raise ValueError("Generated math quiz failed validation: " + "; ".join(validation.problems))
         if len(quiz_data.questions) != request.question_count:
             raise ValueError("LLM returned an unexpected number of questions")
         normalized = [question.question_text.strip().lower() for question in quiz_data.questions]
@@ -141,8 +168,11 @@ class QuizService:
                     source_page=question.source_page,
                 ))
             session.add(quiz)
-        return {**self.public_quiz(quiz), "adaptive_difficulty": request.difficulty is None,
-                "difficulty_reason": difficulty_reason}
+        response = {**self.public_quiz(quiz), "adaptive_difficulty": request.difficulty is None,
+                    "difficulty_reason": difficulty_reason}
+        if validation is not None:
+            response["math_validation"] = validation.summary()
+        return response
 
     @staticmethod
     def public_quiz(quiz: Quiz) -> dict:
@@ -201,6 +231,9 @@ class QuizService:
         """Grade one answer. The topic and maximum score always come from the question."""
         if question.question_type == "mcq":
             correct = normalize_text(submitted) == normalize_text(question.correct_option or "")
+            if not correct and submitted and question.correct_option:
+                # "2x+1" and "1 + 2x" are the same option; equivalence only ever upgrades a grade
+                correct = compare_answers(question.correct_option, submitted).equivalent
             score = MAX_QUESTION_SCORE if correct else 0.0
             feedback = question.explanation if correct else f"Correct option: {question.correct_option}"
             missing = [] if correct else [question.topic]
@@ -214,13 +247,23 @@ class QuizService:
             # A blank short answer is wrong by definition; no LLM call is needed.
             score, feedback, missing = 0.0, "No answer was given.", [question.topic]
         else:
-            try:
-                grade = ShortAnswerGrade.model_validate(
-                    _parse_json(self.llm.generate(short_answer_prompt(question, submitted)))
-                )
-            except Exception as error:
-                raise RuntimeError("LLM returned an invalid answer evaluation") from error
-            score, feedback, missing = grade.score, grade.feedback, grade.missing_concepts
+            comparison = compare_answers(question.expected_answer, submitted)
+            if comparison.equivalent:
+                # Mathematically identical to the reference: full marks without an LLM call.
+                score, missing = MAX_QUESTION_SCORE, []
+                feedback = f"Correct: your answer is mathematically equivalent to the reference. {question.explanation}"
+            else:
+                note = ""
+                if comparison.verdict == "different":
+                    note = ("Automatic algebraic check: the student's expression is NOT equivalent to the "
+                            "reference answer" + (" (it is numerically close, so it may only be a rounding "
+                                                  "difference)." if comparison.numerically_close else "."))
+                try:
+                    grade = ShortAnswerGrade.model_validate(_parse_json(
+                        self.llm.generate(short_answer_prompt(question, submitted, note))))
+                except Exception as error:
+                    raise RuntimeError("LLM returned an invalid answer evaluation") from error
+                score, feedback, missing = grade.score, grade.feedback, grade.missing_concepts
         return {
             "score": float(score),
             "max_score": MAX_QUESTION_SCORE,
