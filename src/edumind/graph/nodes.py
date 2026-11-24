@@ -7,6 +7,9 @@ from typing import Any
 from langchain_core.messages import AIMessage
 
 from edumind.rag.context_builder import build_context
+from edumind.math.tutoring import (
+    build_math_context, check_math_answer, format_check_notes, is_math_results, math_tutor_prompt,
+)
 from edumind.rag.providers import LLMProvider
 from edumind.retrieval.hybrid_retriever import HybridRetriever
 from edumind.retrieval.models import RetrievalResult
@@ -69,11 +72,14 @@ class TutorNodes:
             )
             for item in state.get("retrieved_documents", [])
         ]
-        context = build_context(documents)
+        math_mode = is_math_results(documents)
+        context = build_math_context(documents) if math_mode else build_context(documents)
+        prompt_builder = math_tutor_prompt if math_mode else tutor_prompt
+        cited_pages: list[int] = []
         try:
             payload = _json(
                 self.llm.generate(
-                    tutor_prompt(
+                    prompt_builder(
                         state["intent"], state["standalone_question"], context,
                         (state.get("adaptation") or {}).get("instructions"),
                     )
@@ -81,9 +87,17 @@ class TutorNodes:
             )
             answer = str(payload["answer"])
             insufficient = bool(payload["insufficient_context"])
+            if math_mode:
+                cited_pages = [int(page) for page in payload.get("cited_pages") or []
+                               if str(page).strip().isdigit()]
         except (json.JSONDecodeError, KeyError, TypeError, ValueError, RuntimeError):
             answer = "I could not produce a reliable answer from the course context."
             insufficient = True
+            math_mode = False
+        if math_mode:
+            answer += format_check_notes(
+                check_math_answer(answer, cited_pages, documents, state.get("standalone_question", ""))
+            )
         sources = [
             {
                 "filename": document.source_filename,
