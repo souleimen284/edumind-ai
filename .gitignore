@@ -11,3 +11,35 @@ data/chroma_db/
 *.egg-info/
 data/math_cache/
 data/math/
+
+# --- Local data, indexes and credentials (added during Milestone 6 evaluation) ---
+# Chroma indexes and any backup/copy of them (they contain SQLite data, including conversations and learning profiles)
+data/chroma_db*/
+data/*.sqlite
+data/*.sqlite3
+data/*.sqlite-shm
+data/*.sqlite-wal
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.db
+# Source PDFs and other local course material
+data/sample_courses/
+# Generated indexes, caches and temporary files
+data/*.jsonl
+data/*.tmp
+*.tmp
+*.bak
+*.log
+.cache/
+# Credentials: never commit keys (keep .env.example trackable)
+.env.*
+!.env.example
+*.key
+*.pem
+*secret*
+*credential*
+# Embedding / model downloads
+*.safetensors
+*.onnx
