@@ -1,8 +1,10 @@
 """FastAPI application factory."""
 
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from edumind.config import Settings
 from edumind.graph.tutor_graph import TutorGraph
@@ -42,6 +44,13 @@ def create_app(
             settings.default_top_k,
         )
     app = FastAPI(title="EduMind AI Conversational Tutor")
+    # Off by default. Browsers on another origin (a frontend not served through the Vite /api proxy)
+    # are allowed only when EDUMIND_CORS_ORIGINS lists them, e.g. "http://localhost:5173".
+    origins = [origin.strip() for origin in os.getenv("EDUMIND_CORS_ORIGINS", "").split(",") if origin.strip()]
+    if origins:
+        app.add_middleware(
+            CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"]
+        )
     app.include_router(create_router(ConversationService(tutor)))
     if tutor is not None:
         retriever = tutor.retriever

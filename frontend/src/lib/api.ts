@@ -1,0 +1,148 @@
+import type {
+  GenerateQuizRequest, HistoryResponse, Profile, Quiz, QuizListItem, QuizResult, Recommendation,
+  TutorResponse,
+} from "./types";
+import { callLog } from "./callLog";
+
+/** "/api" goes through the Vite proxy (no CORS needed). Set VITE_API_BASE_URL to call the backend directly. */
+export function apiBase(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL as string | undefined;
+  return configured ? configured.replace(/\/+$/, "") : "/api";
+}
+
+export type ErrorKind = "http" | "network" | "timeout";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly kind: ErrorKind,
+    readonly status: number | null = null,
+    readonly body: unknown = null,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+function describeDetail(body: unknown): string | null {
+  if (!body || typeof body !== "object" || !("detail" in body)) return null;
+  const detail = (body as { detail: unknown }).detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        const entry = item as { loc?: unknown[]; msg?: string };
+        return `${(entry.loc ?? []).filter((part) => part !== "body").join(".")}: ${entry.msg ?? "invalid"}`;
+      })
+      .join("; ");
+  }
+  return JSON.stringify(detail);
+}
+
+interface RequestOptions {
+  body?: unknown;
+  query?: Record<string, string | number | undefined | null>;
+  timeoutMs?: number;
+}
+
+const SHORT = 30_000;
+const LLM = 150_000;
+const QUIZ_GENERATION = 240_000;
+
+export async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
+  }
+  const queryString = params.toString();
+  const url = `${apiBase()}${path}${queryString ? `?${queryString}` : ""}`;
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? SHORT;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const started = performance.now();
+  const record = (status: number | null, response: unknown, error?: string) =>
+    callLog.add({
+      method, path: `${path}${queryString ? `?${queryString}` : ""}`, status,
+      ms: Math.round(performance.now() - started), request: options.body, response, error,
+    });
+  try {
+    const response = await fetch(url, {
+      method,
+      headers: options.body !== undefined ? { "Content-Type": "application/json; charset=utf-8" } : undefined,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    let parsed: unknown = null;
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = text;
+      }
+    }
+    if (!response.ok) {
+      const message = describeDetail(parsed) ?? `The server answered with HTTP ${response.status}`;
+      record(response.status, parsed, message);
+      throw new ApiError(message, "http", response.status, parsed);
+    }
+    record(response.status, parsed);
+    return parsed as T;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (controller.signal.aborted) {
+      const message = `No answer after ${Math.round(timeoutMs / 1000)} s. The backend may still be working; check the server console.`;
+      record(null, null, message);
+      throw new ApiError(message, "timeout");
+    }
+    const message = "Cannot reach the backend. Is `python -m edumind.api` running from the repository folder?";
+    record(null, null, message);
+    throw new ApiError(message, "network");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const api = {
+  createConversation: (courseId: string) =>
+    request<{ conversation_id: string; course_id: string }>("POST", "/conversations", {
+      body: { course_id: courseId },
+    }),
+  sendMessage: (conversationId: string, courseId: string, message: string, studentId?: string) =>
+    request<TutorResponse>("POST", `/conversations/${encodeURIComponent(conversationId)}/messages`, {
+      body: { course_id: courseId, message, ...(studentId ? { student_id: studentId } : {}) },
+      timeoutMs: LLM,
+    }),
+  history: (conversationId: string) =>
+    request<HistoryResponse>("GET", `/conversations/${encodeURIComponent(conversationId)}/history`),
+  deleteConversation: (conversationId: string) =>
+    request<null>("DELETE", `/conversations/${encodeURIComponent(conversationId)}`),
+  generateQuiz: (body: GenerateQuizRequest) =>
+    request<Quiz>("POST", "/quizzes/generate", { body, timeoutMs: QUIZ_GENERATION }),
+  getQuiz: (quizId: string, studentId: string) =>
+    request<Quiz>("GET", `/quizzes/${encodeURIComponent(quizId)}`, { query: { student_id: studentId } }),
+  submitQuiz: (quizId: string, studentId: string, answers: Record<string, string>) =>
+    request<QuizResult>("POST", `/quizzes/${encodeURIComponent(quizId)}/submit`, {
+      body: { student_id: studentId, answers },
+      timeoutMs: LLM,
+    }),
+  quizResults: (quizId: string, studentId: string) =>
+    request<QuizResult>("GET", `/quizzes/${encodeURIComponent(quizId)}/results`, {
+      query: { student_id: studentId },
+    }),
+  listQuizzes: (studentId: string) =>
+    request<QuizListItem[]>("GET", "/quizzes", { query: { student_id: studentId } }),
+  profile: (studentId: string, courseId?: string) =>
+    request<Profile>("GET", `/students/${encodeURIComponent(studentId)}/profile`, {
+      query: { course_id: courseId },
+    }),
+  recommendations: (studentId: string, courseId?: string) =>
+    request<Recommendation[]>("GET", `/students/${encodeURIComponent(studentId)}/recommendations`, {
+      query: { course_id: courseId },
+    }),
+  /** FastAPI publishes its own route table; reading it is a real connectivity check. */
+  openApi: () =>
+    request<{ info?: { title?: string; version?: string }; paths?: Record<string, unknown> }>(
+      "GET", "/openapi.json",
+    ),
+};
