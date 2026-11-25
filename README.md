@@ -2,6 +2,41 @@
 
 Milestone 1 provides a local, persistent searchable knowledge base for university course PDFs. It extracts page text with PyMuPDF, cleans it conservatively, splits it into token-aware LangChain documents, embeds chunks locally with `sentence-transformers/all-MiniLM-L6-v2`, and stores them in ChromaDB.
 
+## Run the web application
+
+EduMind has a FastAPI backend (`src/edumind/api`) and a React + TypeScript + Vite + Tailwind frontend (`frontend/`).
+Details, the endpoint table and known limits: [docs/frontend.md](docs/frontend.md).
+
+**Prerequisites:** Python 3.10+ with the project installed (see Installation), Node.js 20+ with npm, a course already
+ingested (`python -m edumind ingest ...`), and `GEMINI_API_KEY` set in your environment (never in the frontend).
+
+Open two PowerShell windows, both starting in the repository folder.
+
+```powershell
+# Window 1: backend (must run from the repository folder: the index path data/chroma_db is relative)
+python -m edumind.api                      # http://127.0.0.1:8000  (API docs: /docs)
+
+# Window 2: frontend
+cd frontend
+npm install                                # first time only
+npm run dev                                # http://localhost:5173
+```
+
+Open http://localhost:5173. The browser calls `/api/...`; Vite forwards it to the backend, so no CORS setup is needed.
+Screens: **AI Tutor** (chat, KaTeX math, retrieved sources, course selector), **Quiz Center** (generate, answer,
+backend grading and feedback), **Learning** (mastery, trends, recommendations), **History** and **Developer**
+(API status, raw payloads, call timings).
+
+| Variable | Where | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | backend environment | Gemini access; the browser never sees it |
+| `EDUMIND_BACKEND_URL` | `frontend/.env` (optional) | Where the Vite proxy forwards `/api` (default `http://127.0.0.1:8000`) |
+| `VITE_API_BASE_URL` | `frontend/.env` (optional) | Call the backend directly instead of via the proxy (then set `EDUMIND_CORS_ORIGINS`) |
+| `EDUMIND_CORS_ORIGINS` | backend environment (optional) | Comma-separated browser origins allowed to call the API; unset means no CORS headers |
+
+Frontend checks (from `frontend/`): `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`.
+Backend checks (from the repository folder): `python -m pytest -q`.
+
 ## Milestone 1 architecture
 
 `PDFLoader` -> `clean_text` -> `DocumentChunker` -> `SentenceTransformerEmbeddings` -> `ChromaKnowledgeBase`
