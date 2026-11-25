@@ -8,7 +8,7 @@ EduMind has a FastAPI backend (`src/edumind/api`) and a React + TypeScript + Vit
 Details, the endpoint table and known limits: [docs/frontend.md](docs/frontend.md).
 
 **Prerequisites:** Python 3.10+ with the project installed (see Installation), Node.js 20+ with npm, a course already
-ingested (`python -m edumind ingest ...`), and `GEMINI_API_KEY` set in your environment (never in the frontend).
+ingested (`python -m edumind ingest ...`), and `GROQ_API_KEY` set in your environment or a local `.env` (never in the frontend; see [docs/llm-providers.md](docs/llm-providers.md)).
 
 Open two PowerShell windows, both starting in the repository folder.
 
@@ -29,7 +29,8 @@ backend grading and feedback), **Learning** (mastery, trends, recommendations), 
 
 | Variable | Where | Purpose |
 |---|---|---|
-| `GEMINI_API_KEY` | backend environment | Gemini access; the browser never sees it |
+| `GROQ_API_KEY` | backend environment or `.env` | Groq access (default LLM); the browser never sees it |
+| `LLM_PROVIDER` / `LLM_MODEL` | backend environment | `groq` + `openai/gpt-oss-120b` by default; `gemini` + `GEMINI_API_KEY` to switch back |
 | `EDUMIND_BACKEND_URL` | `frontend/.env` (optional) | Where the Vite proxy forwards `/api` (default `http://127.0.0.1:8000`) |
 | `VITE_API_BASE_URL` | `frontend/.env` (optional) | Call the backend directly instead of via the proxy (then set `EDUMIND_CORS_ORIGINS`) |
 | `EDUMIND_CORS_ORIGINS` | backend environment (optional) | Comma-separated browser origins allowed to call the API; unset means no CORS headers |
@@ -65,7 +66,7 @@ Milestone 2 adds:
 
 `Question -> Dense Chroma + BM25 -> Reciprocal Rank Fusion -> optional reranker -> context -> configurable LLM -> validated response`
 
-BM25 is rebuilt from the course chunks already stored in ChromaDB, so it does not maintain a second source of document content. RRF uses a configurable constant (60 by default) and stable chunk metadata/content keys for deduplication. The default LLM provider is Gemini through its REST API; set `GEMINI_API_KEY` locally and never commit it. The optional cross-encoder reranker downloads `cross-encoder/ms-marco-MiniLM-L-6-v2` and is not enabled by the default CLI.
+BM25 is rebuilt from the course chunks already stored in ChromaDB, so it does not maintain a second source of document content. RRF uses a configurable constant (60 by default) and stable chunk metadata/content keys for deduplication. The default LLM provider is Groq (`openai/gpt-oss-120b` through `langchain-groq`); Gemini remains available with `LLM_PROVIDER=gemini` (see `docs/llm-providers.md`). Set the key locally and never commit it. The optional cross-encoder reranker downloads `cross-encoder/ms-marco-MiniLM-L-6-v2` and is not enabled by the default CLI.
 
 ## Ingest, search, and ask
 
@@ -85,7 +86,7 @@ python -m edumind delete-course math
 
 The same commands work through the installed `edumind` console script.
 
-The `ask` command returns JSON containing the generated answer, citations taken from retrieved chunks, and an `insufficient_context` flag. It requires `GEMINI_API_KEY`. Missing keys and provider failures are reported explicitly; no fake answer is generated.
+The `ask` command returns JSON containing the generated answer, citations taken from retrieved chunks, and an `insufficient_context` flag. It requires the active provider's key (`GROQ_API_KEY` by default). Missing keys and provider failures are reported explicitly; no fake answer is generated.
 
 ## Tests
 
@@ -143,7 +144,7 @@ Start the API:
 python -m edumind.api
 ```
 
-The API requires the configured Gemini provider and `GEMINI_API_KEY` for tutor answers. Available endpoints:
+The API requires the configured LLM provider (Groq by default, `GROQ_API_KEY`) for tutor answers. Available endpoints:
 
 ```powershell
 curl.exe -X POST http://127.0.0.1:8000/conversations `

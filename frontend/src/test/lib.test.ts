@@ -3,6 +3,7 @@ import { api, ApiError } from "../lib/api";
 import { splitAnswerNotes } from "../lib/answerNotes";
 import { callLog } from "../lib/callLog";
 import { normalizeMath } from "../lib/latex";
+import { hintFor } from "../components/ui";
 import { mockFetch } from "./helpers";
 
 afterEach(() => { vi.unstubAllGlobals(); callLog.clear(); });
@@ -93,5 +94,19 @@ describe("latex normalization", () => {
     expect(normalizeMath("a $$x+1$$ b")).toContain("\n$$\nx+1\n$$\n");
     expect(normalizeMath("`\\(x\\)`")).toBe("`\\(x\\)`");
     expect(normalizeMath("```\n\\[x\\]\n```")).toBe("```\n\\[x\\]\n```");
+  });
+});
+
+describe("hintFor (provider-neutral LLM error hints)", () => {
+  it("tells a daily quota from a per-minute rate limit", () => {
+    expect(hintFor("Groq daily quota exhausted for this model (HTTP 429).")).toMatch(/daily quota/);
+    expect(hintFor("Groq rate limit reached (HTTP 429). Wait a moment and retry.")).toMatch(/rate-limiting/);
+  });
+  it("explains key, model and network failures and ignores other errors", () => {
+    expect(hintFor("Groq rejected the API key (HTTP 401). Check GROQ_API_KEY.")).toMatch(/GROQ_API_KEY/);
+    expect(hintFor("GROQ_API_KEY is not set. Set it in your environment")).toMatch(/API key/);
+    expect(hintFor("Groq model 'x' is unavailable (HTTP 404). Check LLM_MODEL.")).toMatch(/LLM_MODEL/);
+    expect(hintFor("Could not reach Groq (network error).")).toMatch(/could not be reached/);
+    expect(hintFor("Something unrelated")).toBeNull();
   });
 });

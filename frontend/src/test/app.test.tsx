@@ -91,14 +91,14 @@ describe("AI Tutor", () => {
     const user = userEvent.setup();
     mockFetch([
       { method: "POST", match: /\/conversations$/, body: { conversation_id: "c1", course_id: "math" } },
-      { method: "POST", match: /messages$/, status: 502, body: { detail: "Gemini request failed: HTTP 429 (You exceeded your current quota)" } },
+      { method: "POST", match: /messages$/, status: 502, body: { detail: "Groq daily quota exhausted for this model (HTTP 429). Try again after it resets, or switch model/provider." } },
     ]);
     render(<App />);
     await user.type(screen.getByLabelText("Your question"), "Dérivée seconde ?");
     await user.click(screen.getByRole("button", { name: "Send" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("HTTP 429");
-    expect(alert).toHaveTextContent("quota is used up");
+    expect(alert).toHaveTextContent("daily quota is used up");
     expect(within(alert).getByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(screen.queryByText("Insufficient course context")).toBeNull();
   });
@@ -247,6 +247,19 @@ describe("Developer panel", () => {
     expect(screen.getByText(/EduMind AI Conversational Tutor v0.1.0/)).toBeInTheDocument();
     expect(screen.getAllByText(/GET \/openapi\.json/).length).toBeGreaterThan(0);
     expect(screen.getByText(/Nothing yet\. Ask the tutor a question\./)).toBeInTheDocument();
+  });
+
+  it("shows the active LLM provider and model, never a credential", async () => {
+    const user = userEvent.setup();
+    mockFetch([
+      { method: "GET", match: /openapi\.json$/, body: { info: {}, paths: {} } },
+      { method: "GET", match: /system\/llm$/, body: { provider: "groq", model: "openai/gpt-oss-120b" } },
+    ]);
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Developer" }));
+    expect(await screen.findByText("openai/gpt-oss-120b")).toBeInTheDocument();
+    expect(screen.getByText("groq")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/gsk_|API_KEY=/);
   });
 
   it("after a tutor exchange shows the insufficient flag, page numbers, parsed notes and the raw payload", async () => {

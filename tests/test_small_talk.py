@@ -41,8 +41,9 @@ def test_greetings_are_classified_without_calling_the_model():
 
 
 def test_real_questions_still_use_the_model():
+    # Greeting mixed with an unclear request: not obviously a course question, so the model decides.
     llm = CountingLLM()
-    assert ConversationContextualizer(llm).classify([], "Hi, what is a derivative?") == "QUESTION"
+    assert ConversationContextualizer(llm).classify([], "Hi, can you help me?") == "QUESTION"
     assert llm.calls == 1
     assert not is_plain_greeting("hi what is a derivative")
 

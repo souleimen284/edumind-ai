@@ -32,7 +32,7 @@ def create_router(service) -> APIRouter:
             )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
-        except RuntimeError as error:  # the language model (Gemini) could not be reached or answered
+        except RuntimeError as error:  # the language model (Groq or Gemini) could not be reached or answered
             raise HTTPException(status_code=502, detail=str(error)) from error
         return TutorMessageResponse(
             conversation_id=conversation_id,

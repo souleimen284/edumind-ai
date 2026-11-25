@@ -52,7 +52,7 @@ browser ── /api/* ──> Vite dev/preview proxy ──> FastAPI (src/edumin
 | `EDUMIND_E2E_URL=http://127.0.0.1:4173/api npm test` | adds 7 live tests that call a running backend through the proxy |
 | `python -m pytest -q` | backend suite including `tests/test_api_cors.py` |
 
-Live run against the stub backend (no Gemini needed), from the repository folder, in three windows:
+Live run against the stub backend (no LLM key needed), from the repository folder, in three windows:
 
 ```powershell
 python -m tests.e2e_stub_backend --port 8765
@@ -61,4 +61,4 @@ $env:EDUMIND_E2E_URL="http://127.0.0.1:4173/api"; npm test
 ```
 
 The stub proves the plumbing only (contracts, UTF-8, grading, proxy). It says nothing about answer quality, retrieval or
-real Gemini behaviour.
+real LLM behaviour. For a real Groq run use `scripts/smoke_llm.py` (see docs/llm-providers.md); the Developer screen shows the active provider/model.
