@@ -19,6 +19,31 @@ from .prompts import tutor_prompt
 from .state import TutorState
 
 
+_REPLY_KEYS = ("answer", "reply", "response", "message", "text")
+
+
+def plain_reply(raw: str) -> str:
+    """Plain text from a small-talk reply.
+
+    The Gemini provider always asks for JSON, so a casual reply can arrive as {"reply": "..."}.
+    Unwrap it; text that is not JSON (or has no string field) is returned unchanged.
+    """
+    try:
+        value = _json(raw)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return raw.strip() or raw
+    if isinstance(value, str):
+        return value.strip() or raw
+    if isinstance(value, dict):
+        for key in _REPLY_KEYS:
+            if isinstance(value.get(key), str) and value[key].strip():
+                return value[key].strip()
+        strings = [item for item in value.values() if isinstance(item, str) and item.strip()]
+        if len(strings) == 1:
+            return strings[0].strip()
+    return raw.strip() or raw
+
+
 def _json(raw: str) -> dict[str, Any]:
     return json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.IGNORECASE))
 
@@ -126,9 +151,10 @@ class TutorNodes:
         return self.answer(state)
 
     def general(self, state: TutorState) -> TutorState:
-        answer = self.llm.generate(
-            f"Reply briefly and naturally to this student message: {state['current_question']}"
-        )
+        answer = plain_reply(self.llm.generate(
+            f"Reply briefly and naturally to this student message: {state['current_question']}\n"
+            'Return only JSON: {"answer": "string"}'
+        ))
         return {"answer": answer, "sources": [], "insufficient_context": False, "messages": [AIMessage(content=answer)]}
 
     def learning_request(self, state: TutorState) -> TutorState:

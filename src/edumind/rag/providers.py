@@ -2,11 +2,16 @@
 
 import base64
 import json
+import logging
 import os
 import time
 from abc import ABC, abstractmethod
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+
+logger = logging.getLogger("edumind.llm")
+SLOW_CALL_SECONDS = 8.0
 
 
 class LLMProvider(ABC):
@@ -67,6 +72,7 @@ class GeminiProvider(LLMProvider):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
+        started = time.monotonic()
         for attempt in range(self.max_retries + 1):
             try:
                 with urlopen(request, timeout=self.timeout) as response:
@@ -81,6 +87,12 @@ class GeminiProvider(LLMProvider):
                 if attempt == self.max_retries:
                     raise RuntimeError(f"Gemini request failed: {error}") from error
                 time.sleep(min(2**attempt, 8))
+        elapsed = time.monotonic() - started
+        if elapsed > SLOW_CALL_SECONDS or attempt:
+            # Only slow or retried calls are logged (never the prompt or the key): this is what makes
+            # a slow tutor reply diagnosable from the server console.
+            logger.warning("Gemini call took %.1f s after %d retr%s (model %s)", elapsed, attempt,
+                           "y" if attempt == 1 else "ies", self.model)
         usage = body.get("usageMetadata") if isinstance(body, dict) else None
         if isinstance(usage, dict):
             self.last_usage = usage

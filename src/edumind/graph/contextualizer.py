@@ -10,6 +10,17 @@ from .prompts import contextualization_prompt, intent_prompt
 from .state import Intent
 
 
+# Messages that are only a greeting or thanks need no model call to be classified.
+PLAIN_GREETINGS = {
+    "hi", "hello", "hey", "hello there", "bonjour", "bonsoir", "salut", "coucou",
+    "thanks", "thank you", "thx", "merci", "merci beaucoup",
+}
+
+
+def is_plain_greeting(text: str) -> bool:
+    return re.sub(r"[^\w\s]", "", text.lower(), flags=re.UNICODE).strip() in PLAIN_GREETINGS
+
+
 VALID_INTENTS = {
     "QUESTION", "FOLLOW_UP", "SUMMARIZE", "COMPARE", "CLARIFY", "GENERAL",
     "GENERATE_QUIZ", "GET_PROGRESS", "GET_RECOMMENDATIONS", "EXPLAIN_WRONG_ANSWER",
@@ -26,6 +37,8 @@ class ConversationContextualizer:
         self.llm = llm
 
     def classify(self, messages: list[object], question: str) -> Intent:
+        if is_plain_greeting(question):
+            return "GENERAL"
         try:
             intent = str(_parse_json(self.llm.generate(intent_prompt(messages))).get("intent", "")).upper()
             if intent in VALID_INTENTS:
