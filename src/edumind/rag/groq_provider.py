@@ -36,6 +36,15 @@ class GroqProvider(LLMProvider):
             )
         if max_retries < 0:
             raise ValueError("max_retries must be non-negative")
+        if client is None:
+            try:  # fail at startup, not on the first student question
+                import groq  # noqa: F401
+                import langchain_groq  # noqa: F401
+            except ImportError as error:
+                raise LLMError(
+                    "The Groq provider needs the 'langchain-groq' package. Run: pip install -r requirements.txt",
+                    kind="config",
+                ) from error
         self.model = model
         self.max_retries = max_retries
         self.timeout = timeout

@@ -269,3 +269,19 @@ def test_translate_covers_sdk_exceptions():
     assert llm._translate(groq.APITimeoutError(request=request)).kind == "timeout"
     assert llm._translate(groq.APIConnectionError(request=request)).kind == "network"
     assert llm._translate(ValueError("weird")).kind == "server"
+
+
+def test_missing_langchain_groq_fails_at_startup_with_the_install_command(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake(name, *args, **kwargs):
+        if name in ("groq", "langchain_groq"):
+            raise ImportError(name)
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake)
+    with pytest.raises(LLMError, match="pip install -r requirements.txt") as caught:
+        GroqProvider("m", api_key="k")
+    assert caught.value.kind == "config"
