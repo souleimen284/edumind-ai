@@ -1,8 +1,22 @@
 """Central configuration for Milestone 1."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import os
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def anchored(path: Path) -> Path:
+    """Resolve a relative data path against the project folder, not the current directory.
+
+    Starting the server from another folder would otherwise silently open (and create) an empty index
+    there. When the package is not running from a source checkout, relative paths keep their old meaning.
+    """
+    path = Path(path)
+    if path.is_absolute() or not (PROJECT_ROOT / "pyproject.toml").exists():
+        return path
+    return PROJECT_ROOT / path
 
 
 @dataclass(frozen=True)
@@ -34,7 +48,7 @@ class Settings:
 
     @classmethod
     def from_environment(cls) -> "Settings":
-        return cls(
+        settings = cls(
             embedding_model=os.getenv("EDUMIND_EMBEDDING_MODEL", cls.embedding_model),
             chunk_size=int(os.getenv("EDUMIND_CHUNK_SIZE", cls.chunk_size)),
             chunk_overlap=int(os.getenv("EDUMIND_CHUNK_OVERLAP", cls.chunk_overlap)),
@@ -83,4 +97,12 @@ class Settings:
                 os.getenv("EDUMIND_MATH_VISION_MAX_PAGES", str(cls.math_vision_max_pages))
             ),
             bm25_tokenizer=os.getenv("EDUMIND_BM25_TOKENIZER", cls.bm25_tokenizer).lower(),
+        )
+        return replace(
+            settings,
+            chroma_persist_directory=anchored(settings.chroma_persist_directory),
+            sample_data_directory=anchored(settings.sample_data_directory),
+            quiz_database_path=anchored(settings.quiz_database_path),
+            math_cache_directory=anchored(settings.math_cache_directory),
+            math_output_directory=anchored(settings.math_output_directory),
         )
