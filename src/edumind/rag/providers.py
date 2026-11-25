@@ -27,6 +27,7 @@ class GeminiProvider(LLMProvider):
         api_key: str | None = None,
         max_retries: int = 3,
         timeout: float = 60,
+        max_total_seconds: float | None = None,
     ) -> None:
         self.api_key = api_key or os.getenv("GEMINI_API_KEY")
         if not self.api_key:
@@ -36,6 +37,9 @@ class GeminiProvider(LLMProvider):
         self.model = model
         self.max_retries = max_retries
         self.timeout = timeout
+        # Optional overall budget for one call (all attempts and waits). Without it a hung connection can
+        # cost (max_retries + 1) x timeout, several minutes, before the caller sees any error.
+        self.max_total_seconds = max_total_seconds
 
     def generate(self, prompt: str) -> str:
         return self._call([{"text": prompt}])
@@ -74,8 +78,12 @@ class GeminiProvider(LLMProvider):
         )
         started = time.monotonic()
         for attempt in range(self.max_retries + 1):
+            remaining = None if self.max_total_seconds is None else self.max_total_seconds - (time.monotonic() - started)
+            if remaining is not None and attempt and remaining <= 1:
+                raise RuntimeError(f"Gemini request failed: no answer within {self.max_total_seconds:.0f} s")
+            attempt_timeout = self.timeout if remaining is None else max(1.0, min(self.timeout, remaining))
             try:
-                with urlopen(request, timeout=self.timeout) as response:
+                with urlopen(request, timeout=attempt_timeout) as response:
                     body = json.loads(response.read())
                 break
             except HTTPError as error:
@@ -84,8 +92,11 @@ class GeminiProvider(LLMProvider):
                     raise RuntimeError(f"Gemini request failed: HTTP {error.code}{self._error_detail(error)}") from error
                 time.sleep(min(2**attempt, 8))
             except (URLError, TimeoutError) as error:
-                if attempt == self.max_retries:
-                    raise RuntimeError(f"Gemini request failed: {error}") from error
+                if attempt == self.max_retries or (
+                    self.max_total_seconds is not None and time.monotonic() - started >= self.max_total_seconds
+                ):
+                    detail = str(error).replace(self.api_key, "***") or type(error).__name__
+                    raise RuntimeError(f"Gemini request failed: {detail}") from error
                 time.sleep(min(2**attempt, 8))
         elapsed = time.monotonic() - started
         if elapsed > SLOW_CALL_SECONDS or attempt:
@@ -104,5 +115,6 @@ class GeminiProvider(LLMProvider):
 
 def create_llm_provider(provider: str, model: str) -> LLMProvider:
     if provider.lower() == "gemini":
-        return GeminiProvider(model)
+        # Chat and quiz calls: fail within about a minute with a clear error instead of hanging.
+        return GeminiProvider(model, max_retries=2, timeout=30, max_total_seconds=60)
     raise ValueError(f"Unsupported LLM provider '{provider}'. Supported providers: gemini")

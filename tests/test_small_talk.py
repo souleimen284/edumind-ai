@@ -75,3 +75,56 @@ def test_slow_or_retried_gemini_calls_are_logged_without_secrets(monkeypatch, ca
     with caplog.at_level(logging.WARNING, logger="edumind.llm"):
         providers.GeminiProvider("model-x", api_key="k").generate("fast")  # attempts[1] succeeds at once
     assert not caplog.records
+
+
+def test_a_hung_gemini_fails_within_the_budget_with_a_clear_error(monkeypatch):
+    from urllib.error import URLError
+
+    clock = {"now": 0.0}
+    monkeypatch.setattr(providers.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(providers.time, "sleep", lambda s: clock.__setitem__("now", clock["now"] + s))
+    seen = []
+
+    def hanging_urlopen(request, timeout):
+        seen.append(timeout)
+        clock["now"] += timeout  # the connection hangs until the per-attempt timeout
+        raise URLError("timed out, key=SECRETKEY123")
+
+    monkeypatch.setattr(providers, "urlopen", hanging_urlopen)
+    provider = providers.GeminiProvider("m", api_key="SECRETKEY123", max_retries=3, timeout=60, max_total_seconds=60)
+    try:
+        provider.generate("hi")
+        raise AssertionError("expected a RuntimeError")
+    except RuntimeError as error:
+        assert "Gemini request failed" in str(error) and "SECRETKEY123" not in str(error)
+    assert clock["now"] <= 62
+    assert all(t <= 60 for t in seen)
+
+
+def test_the_chat_provider_has_a_total_budget_but_vision_keeps_its_own_timeout(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    chat = providers.create_llm_provider("gemini", "m")
+    assert chat.max_total_seconds == 60 and chat.timeout == 30 and chat.max_retries == 2
+    assert providers.GeminiProvider("m", api_key="k", timeout=170).max_total_seconds is None
+
+
+def test_message_endpoint_reports_a_gemini_failure_as_502_with_the_reason(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from edumind.api.app import create_app
+    from edumind.config import Settings
+    from edumind.graph.tutor_graph import TutorGraph
+    from tests.test_math_quiz import MathRetriever
+
+    class DownLLM:
+        def generate(self, prompt):
+            raise RuntimeError("Gemini request failed: <urlopen error timed out>")
+
+    tutor = TutorGraph(MathRetriever(), DownLLM(), tmp_path / "c.sqlite")
+    try:
+        http = TestClient(create_app(settings=Settings(quiz_database_path=tmp_path / "l.sqlite"), tutor=tutor))
+        response = http.post("/conversations/c1/messages", json={"course_id": "math", "message": "hi"})
+    finally:
+        tutor.close()
+    assert response.status_code == 502
+    assert "Gemini request failed" in response.json()["detail"]
