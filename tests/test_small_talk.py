@@ -128,3 +128,26 @@ def test_message_endpoint_reports_a_gemini_failure_as_502_with_the_reason(tmp_pa
         tutor.close()
     assert response.status_code == 502
     assert "Gemini request failed" in response.json()["detail"]
+
+
+def test_a_model_failure_on_a_course_question_is_a_502_not_insufficient_context(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from edumind.api.app import create_app
+    from edumind.config import Settings
+    from edumind.graph.tutor_graph import TutorGraph
+    from tests.test_math_quiz import MathRetriever
+
+    class QuotaLLM:
+        def generate(self, prompt):
+            raise RuntimeError("Gemini request failed: HTTP 429 (You exceeded your current quota)")
+
+    tutor = TutorGraph(MathRetriever(), QuotaLLM(), tmp_path / "c.sqlite")
+    try:
+        http = TestClient(create_app(settings=Settings(quiz_database_path=tmp_path / "l.sqlite"), tutor=tutor))
+        response = http.post("/conversations/c1/messages",
+                             json={"course_id": "math", "message": "Qu'est-ce que la dérivée seconde ?"})
+    finally:
+        tutor.close()
+    assert response.status_code == 502
+    assert "HTTP 429" in response.json()["detail"]

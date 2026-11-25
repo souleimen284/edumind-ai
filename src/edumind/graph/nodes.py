@@ -120,7 +120,11 @@ class TutorNodes:
             if math_mode:
                 cited_pages = [int(page) for page in payload.get("cited_pages") or []
                                if str(page).strip().isdigit()]
-        except (json.JSONDecodeError, KeyError, TypeError, ValueError, RuntimeError) as error:
+        except RuntimeError:
+            # The model could not be reached or refused (quota, network, outage). That is not "the course
+            # lacks material": let the API report it (HTTP 502 with the reason) so the student can retry.
+            raise
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
             reason = f"{type(error).__name__}: {error}"[:200]
             preview = locals().get("raw_reply")
             logger.warning("Tutor answer failed (%s)%s", reason,

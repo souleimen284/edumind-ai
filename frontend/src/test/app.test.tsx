@@ -87,6 +87,22 @@ describe("AI Tutor", () => {
     expect(attempts).toBe(2);
   });
 
+  it("shows a model quota failure as an error with a hint, not as insufficient context", async () => {
+    const user = userEvent.setup();
+    mockFetch([
+      { method: "POST", match: /\/conversations$/, body: { conversation_id: "c1", course_id: "math" } },
+      { method: "POST", match: /messages$/, status: 502, body: { detail: "Gemini request failed: HTTP 429 (You exceeded your current quota)" } },
+    ]);
+    render(<App />);
+    await user.type(screen.getByLabelText("Your question"), "Dérivée seconde ?");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("HTTP 429");
+    expect(alert).toHaveTextContent("quota is used up");
+    expect(within(alert).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByText("Insufficient course context")).toBeNull();
+  });
+
   it("reports an unreachable backend when the conversation cannot be created, and can retry", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));

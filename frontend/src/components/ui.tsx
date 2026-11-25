@@ -41,15 +41,28 @@ export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?
   return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
 }
 
+/** A plain-language next step for the failures students and developers hit most. */
+export function hintFor(message: string): string | null {
+  if (/HTTP 429|quota|RESOURCE_EXHAUSTED/i.test(message)) {
+    return "The language model (Google Gemini) refused the request because its quota is used up. Wait for the quota to reset, use another API key or project, or enable billing, then press Retry.";
+  }
+  if (/HTTP 40[13]|API key/i.test(message)) {
+    return "Gemini rejected the API key. Check GEMINI_API_KEY in the backend environment and restart the backend.";
+  }
+  return null;
+}
+
 export function ErrorBanner({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   if (!error) return null;
   const message = error instanceof Error ? error.message : String(error);
   const status = error instanceof ApiError && error.status ? `HTTP ${error.status} · ` : "";
+  const hint = hintFor(message);
   return (
     <div role="alert" className="flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
       <div>
         <p className="font-medium">Something went wrong</p>
         <p className="mt-0.5 break-words">{status}{message}</p>
+        {hint && <p className="mt-1 break-words text-red-900">{hint}</p>}
       </div>
       {onRetry && <Button variant="danger" onClick={onRetry}>Retry</Button>}
     </div>
