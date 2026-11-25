@@ -1,4 +1,4 @@
-"""Configurable LLM providers with a real Gemini implementation."""
+"""Configurable LLM providers (Groq via groq_provider.py, Gemini here) behind one factory."""
 
 import base64
 import json
@@ -12,6 +12,19 @@ from urllib.request import Request, urlopen
 
 logger = logging.getLogger("edumind.llm")
 SLOW_CALL_SECONDS = 8.0
+
+
+class LLMError(RuntimeError):
+    """A model call failed. Subclasses RuntimeError so existing handlers (HTTP 502, quiz 422) still apply.
+
+    ``kind`` is one of: rate_limit, quota, auth, model_unavailable, timeout, network, server, bad_request,
+    invalid_response, incomplete_response, config. The message is safe to show to a user (never the key).
+    """
+
+    def __init__(self, message: str, kind: str = "server", status: int | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.status = status
 
 
 class LLMProvider(ABC):
@@ -113,8 +126,26 @@ class GeminiProvider(LLMProvider):
             raise RuntimeError("Gemini returned an unexpected response shape") from error
 
 
+PROVIDERS = ("groq", "gemini")
+
+
+def _make_gemini(model: str) -> LLMProvider:
+    # Chat and quiz calls: fail within about a minute with a clear error instead of hanging.
+    return GeminiProvider(model, max_retries=2, timeout=30, max_total_seconds=60)
+
+
+def _make_groq(model: str) -> LLMProvider:
+    from .groq_provider import GroqProvider  # lazy: langchain-groq is only needed when Groq is used
+
+    return GroqProvider(model)
+
+
+_FACTORIES = {"gemini": _make_gemini, "groq": _make_groq}
+
+
 def create_llm_provider(provider: str, model: str) -> LLMProvider:
-    if provider.lower() == "gemini":
-        # Chat and quiz calls: fail within about a minute with a clear error instead of hanging.
-        return GeminiProvider(model, max_retries=2, timeout=30, max_total_seconds=60)
-    raise ValueError(f"Unsupported LLM provider '{provider}'. Supported providers: gemini")
+    """Central LLM factory. Add a provider by registering a factory in ``_FACTORIES``."""
+    factory = _FACTORIES.get(provider.strip().lower())
+    if factory is None:
+        raise ValueError(f"Unsupported LLM provider '{provider}'. Supported providers: {', '.join(PROVIDERS)}")
+    return factory(model)

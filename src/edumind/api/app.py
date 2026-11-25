@@ -52,6 +52,13 @@ def create_app(
             CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"]
         )
     app.include_router(create_router(ConversationService(tutor)))
+
+    @app.get("/system/llm", tags=["system"])
+    def active_llm() -> dict:
+        """Active provider and model, for the Developer screen. Never includes credentials."""
+        name = type(tutor.llm).__name__.removesuffix("Provider").lower() or settings.llm_provider
+        return {"provider": name, "model": getattr(tutor.llm, "model", settings.llm_model)}
+
     if tutor is not None:
         retriever = tutor.retriever
         llm = tutor.llm

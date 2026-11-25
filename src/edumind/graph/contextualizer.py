@@ -21,6 +21,43 @@ def is_plain_greeting(text: str) -> bool:
     return re.sub(r"[^\w\s]", "", text.lower(), flags=re.UNICODE).strip() in PLAIN_GREETINGS
 
 
+# Words that make a message depend on earlier turns, or that point at a non-question intent. Messages that
+# contain none of them and look like a course question are classified/used as they are, saving model calls.
+REFERENCE_WORDS = {
+    "it", "this", "that", "they", "them", "those", "these", "there", "previous", "above", "same", "again",
+    "cela", "ça", "ca", "celui", "celle", "ceux", "il", "elle", "ils", "elles", "précédent", "precedent",
+    "même", "meme", "encore", "also", "aussi", "more", "plus", "other", "autre", "autres", "former", "latter",
+}
+OTHER_INTENT_STEMS = (
+    "quiz", "qcm", "summar", "résum", "resum", "compar", "différence", "difference", "simpl", "clarif",
+    "recommend", "recommand", "progress", "progrès", "how am i", "wrong", "incorrect", "erreur", "faux",
+    "review", "révis", "revis", "exercice", "exercise", "hello", "bonjour", "thank", "merci",
+)
+QUESTION_WORDS = {
+    "what", "how", "why", "when", "which", "who", "explain", "define", "calculate", "compute", "solve", "find",
+    "qu", "quel", "quelle", "quels", "quelles", "comment", "pourquoi", "quand", "qui", "expliquer", "explique",
+    "définir", "définis", "calcule", "calculer", "résous", "resous", "donne", "démontre", "montre", "trouve",
+}
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.lower(), flags=re.UNICODE)
+
+
+def looks_standalone(question: str) -> bool:
+    """True when the message can be searched as written: long enough and no reference to earlier turns."""
+    words = _words(question)
+    return len(words) >= 4 and not any(word in REFERENCE_WORDS for word in words)
+
+
+def is_obvious_course_question(question: str) -> bool:
+    lowered = question.lower()
+    if not looks_standalone(question) or any(stem in lowered for stem in OTHER_INTENT_STEMS):
+        return False
+    words = _words(question)
+    return any(word in QUESTION_WORDS for word in words[:2])
+
+
 VALID_INTENTS = {
     "QUESTION", "FOLLOW_UP", "SUMMARIZE", "COMPARE", "CLARIFY", "GENERAL",
     "GENERATE_QUIZ", "GET_PROGRESS", "GET_RECOMMENDATIONS", "EXPLAIN_WRONG_ANSWER",
@@ -39,6 +76,8 @@ class ConversationContextualizer:
     def classify(self, messages: list[object], question: str) -> Intent:
         if is_plain_greeting(question):
             return "GENERAL"
+        if is_obvious_course_question(question):
+            return "QUESTION"  # no model call: clear, self-contained course question
         try:
             intent = str(_parse_json(self.llm.generate(intent_prompt(messages))).get("intent", "")).upper()
             if intent in VALID_INTENTS:
@@ -67,8 +106,8 @@ class ConversationContextualizer:
         return "FOLLOW_UP" if len(messages) > 1 and len(question.split()) < 8 else "QUESTION"
 
     def rewrite(self, messages: list[object], question: str) -> str:
-        if len(messages) <= 1:
-            return question
+        if len(messages) <= 1 or looks_standalone(question):
+            return question  # nothing to resolve: skip the rewrite call
         try:
             rewritten = str(
                 _parse_json(self.llm.generate(contextualization_prompt(messages, question))).get(

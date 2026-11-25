@@ -140,6 +140,8 @@ export const api = {
     request<Recommendation[]>("GET", `/students/${encodeURIComponent(studentId)}/recommendations`, {
       query: { course_id: courseId },
     }),
+  /** Active LLM provider and model (never credentials). */
+  llmInfo: () => request<{ provider: string; model: string }>("GET", "/system/llm"),
   /** FastAPI publishes its own route table; reading it is a real connectivity check. */
   openApi: () =>
     request<{ info?: { title?: string; version?: string }; paths?: Record<string, unknown> }>(

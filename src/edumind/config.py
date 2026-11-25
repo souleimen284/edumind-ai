@@ -19,6 +19,39 @@ def anchored(path: Path) -> Path:
     return PROJECT_ROOT / path
 
 
+def load_dotenv(path: Path | None = None) -> None:
+    """Tiny .env reader: KEY=VALUE lines, never overrides variables already set in the environment.
+
+    Skipped when EDUMIND_NO_DOTENV is set (tests). The file is gitignored; secrets are never logged.
+    """
+    if os.environ.get("EDUMIND_NO_DOTENV"):
+        return
+    path = path or PROJECT_ROOT / ".env"
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip().strip("\"'")
+        if key and value and key not in os.environ:
+            os.environ[key] = value
+
+
+DEFAULT_MODELS = {"groq": "openai/gpt-oss-120b", "gemini": "gemini-3.5-flash"}
+
+
+def _env(*names: str, default: str = "") -> str:
+    for name in names:
+        value = os.getenv(name)
+        if value:
+            return value
+    return default
+
+
 @dataclass(frozen=True)
 class Settings:
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
@@ -27,8 +60,8 @@ class Settings:
     chroma_persist_directory: Path = Path("data/chroma_db")
     default_top_k: int = 5
     rrf_constant: int = 60
-    llm_provider: str = "gemini"
-    llm_model: str = "gemini-3.5-flash"
+    llm_provider: str = "groq"
+    llm_model: str = "openai/gpt-oss-120b"
     reranker_enabled: bool = False
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     sample_data_directory: Path = Path("data/sample_courses")
@@ -48,6 +81,8 @@ class Settings:
 
     @classmethod
     def from_environment(cls) -> "Settings":
+        load_dotenv()
+        llm_provider = _env("EDUMIND_LLM_PROVIDER", "LLM_PROVIDER", default=cls.llm_provider).strip().lower()
         settings = cls(
             embedding_model=os.getenv("EDUMIND_EMBEDDING_MODEL", cls.embedding_model),
             chunk_size=int(os.getenv("EDUMIND_CHUNK_SIZE", cls.chunk_size)),
@@ -57,8 +92,8 @@ class Settings:
             ),
             default_top_k=int(os.getenv("EDUMIND_TOP_K", cls.default_top_k)),
             rrf_constant=int(os.getenv("EDUMIND_RRF_CONSTANT", cls.rrf_constant)),
-            llm_provider=os.getenv("EDUMIND_LLM_PROVIDER", cls.llm_provider),
-            llm_model=os.getenv("EDUMIND_LLM_MODEL", cls.llm_model),
+            llm_provider=llm_provider,
+            llm_model=_env("EDUMIND_LLM_MODEL", "LLM_MODEL", default=DEFAULT_MODELS.get(llm_provider, cls.llm_model)),
             reranker_enabled=os.getenv("EDUMIND_RERANKER_ENABLED", "false").lower() == "true",
             reranker_model=os.getenv(
                 "EDUMIND_RERANKER_MODEL", cls.reranker_model

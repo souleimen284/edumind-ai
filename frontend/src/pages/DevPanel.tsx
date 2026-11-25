@@ -18,6 +18,7 @@ export function DevPanel() {
   const app = useApp();
   const calls = useCallLog();
   const [status, setStatus] = useState<{ ok: boolean; title?: string; version?: string; routes?: string[]; ms?: number } | null>(null);
+  const [llm, setLlm] = useState<{ provider: string; model: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -28,6 +29,7 @@ export function DevPanel() {
     try {
       const doc = await api.openApi();
       setStatus({ ok: true, title: doc.info?.title, version: doc.info?.version, routes: Object.keys(doc.paths ?? {}), ms: Math.round(performance.now() - started) });
+      try { setLlm(await api.llmInfo()); } catch { setLlm(null); } // older backends have no such route
     } catch (e) {
       setStatus({ ok: false }); setError(e);
     } finally {
@@ -55,6 +57,7 @@ export function DevPanel() {
           <div><dt className="inline text-slate-500">Base URL: </dt><dd className="inline"><code>{apiBase()}</code></dd></div>
           <div><dt className="inline text-slate-500">Check: </dt><dd className="inline">GET /openapi.json{status?.ms !== undefined ? ` · ${status.ms} ms` : ""}</dd></div>
           {status?.title && <div><dt className="inline text-slate-500">Service: </dt><dd className="inline">{status.title}{status.version ? ` v${status.version}` : ""}</dd></div>}
+          {llm && <div><dt className="inline text-slate-500">LLM: </dt><dd className="inline"><code>{llm.provider}</code> · <code>{llm.model}</code></dd></div>}
           {status?.routes && <div><dt className="inline text-slate-500">Routes published: </dt><dd className="inline">{status.routes.length}</dd></div>}
         </dl>
         <p className="mt-2 text-xs text-slate-400">The backend has no dedicated health endpoint; its published API description is used as the reachability check.</p>

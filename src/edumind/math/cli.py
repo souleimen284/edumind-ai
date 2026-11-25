@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from edumind.config import Settings
+from edumind.config import DEFAULT_MODELS, Settings
 
 from .models import ExtractionError, PageExtraction, PageStatus
 from .native_extractor import NativeExtractor
@@ -73,7 +73,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     settings = Settings.from_environment()
     max_pages = args.max_vision_pages if args.max_vision_pages is not None else settings.math_vision_max_pages
-    model = args.model or settings.math_vision_model or settings.llm_model
+    # Vision extraction is Gemini-only; never reuse a Groq chat model name for it.
+    model = args.model or settings.math_vision_model or DEFAULT_MODELS["gemini"]
     cache = VisionCache(args.cache_dir or settings.math_cache_directory)
     try:
         try:

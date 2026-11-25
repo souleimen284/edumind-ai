@@ -43,11 +43,20 @@ export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?
 
 /** A plain-language next step for the failures students and developers hit most. */
 export function hintFor(message: string): string | null {
-  if (/HTTP 429|quota|RESOURCE_EXHAUSTED/i.test(message)) {
-    return "The language model (Google Gemini) refused the request because its quota is used up. Wait for the quota to reset, use another API key or project, or enable billing, then press Retry.";
+  if (/daily quota|per day|tokens per day|TPD|RPD/i.test(message)) {
+    return "The language model's daily quota is used up. Wait for it to reset, or switch model/provider in the backend settings (LLM_MODEL / LLM_PROVIDER), then press Retry.";
   }
-  if (/HTTP 40[13]|API key/i.test(message)) {
-    return "Gemini rejected the API key. Check GEMINI_API_KEY in the backend environment and restart the backend.";
+  if (/HTTP 429|rate limit|quota|RESOURCE_EXHAUSTED/i.test(message)) {
+    return "The language model is rate-limiting requests. Wait a few seconds and press Retry.";
+  }
+  if (/HTTP 40[13]|API key|GROQ_API_KEY|GEMINI_API_KEY/i.test(message)) {
+    return "The language model rejected or is missing the API key. Check GROQ_API_KEY (or GEMINI_API_KEY) in the backend environment and restart the backend.";
+  }
+  if (/HTTP 404|unavailable|model/i.test(message) && /model/i.test(message)) {
+    return "The configured model is not available. Check LLM_MODEL in the backend settings and restart the backend.";
+  }
+  if (/network|could not reach|did not answer in time/i.test(message)) {
+    return "The language model service could not be reached. Check the internet connection, then press Retry.";
   }
   return null;
 }
