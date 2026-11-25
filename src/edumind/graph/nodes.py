@@ -1,6 +1,7 @@
 """Specialized LangGraph tutor nodes."""
 
 import json
+import logging
 import re
 from typing import Any
 
@@ -10,6 +11,7 @@ from edumind.rag.context_builder import build_context
 from edumind.math.tutoring import (
     build_math_context, check_math_answer, format_check_notes, is_math_results, math_tutor_prompt,
 )
+from edumind.rag.jsonutil import loads_lenient
 from edumind.rag.providers import LLMProvider
 from edumind.retrieval.hybrid_retriever import HybridRetriever
 from edumind.retrieval.models import RetrievalResult
@@ -45,7 +47,10 @@ def plain_reply(raw: str) -> str:
 
 
 def _json(raw: str) -> dict[str, Any]:
-    return json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.IGNORECASE))
+    return loads_lenient(raw)
+
+
+logger = logging.getLogger("edumind.tutor")
 
 
 class TutorNodes:
@@ -102,21 +107,25 @@ class TutorNodes:
         prompt_builder = math_tutor_prompt if math_mode else tutor_prompt
         cited_pages: list[int] = []
         try:
-            payload = _json(
-                self.llm.generate(
-                    prompt_builder(
-                        state["intent"], state["standalone_question"], context,
-                        (state.get("adaptation") or {}).get("instructions"),
-                    )
+            raw_reply = self.llm.generate(
+                prompt_builder(
+                    state["intent"], state["standalone_question"], context,
+                    (state.get("adaptation") or {}).get("instructions"),
                 )
             )
+            payload = _json(raw_reply)
             answer = str(payload["answer"])
-            insufficient = bool(payload["insufficient_context"])
+            # A reply with an answer but no flag is an answer: only an explicit true marks it insufficient.
+            insufficient = payload.get("insufficient_context", False) is True
             if math_mode:
                 cited_pages = [int(page) for page in payload.get("cited_pages") or []
                                if str(page).strip().isdigit()]
-        except (json.JSONDecodeError, KeyError, TypeError, ValueError, RuntimeError):
-            answer = "I could not produce a reliable answer from the course context."
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError, RuntimeError) as error:
+            reason = f"{type(error).__name__}: {error}"[:200]
+            preview = locals().get("raw_reply")
+            logger.warning("Tutor answer failed (%s)%s", reason,
+                           f"; model reply started with: {str(preview)[:200]!r}" if preview else "; no model reply")
+            answer = f"I could not produce a reliable answer from the course context. ({reason})"
             insufficient = True
             math_mode = False
         if math_mode:

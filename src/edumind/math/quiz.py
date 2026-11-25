@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 
 from edumind.retrieval.models import RetrievalResult
 
+from edumind.rag.jsonutil import loads_lenient
+
 from .compare import compare_answers
 
 MIN_EXPLANATION_CHARACTERS = 20
@@ -113,8 +115,7 @@ def _same(q, solved: str) -> bool | None:
 
 
 def parse_solver_answers(raw: str) -> dict[int, str]:
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I)
-    payload = json.loads(cleaned)
+    payload = loads_lenient(raw)
     return {int(item["index"]): str(item["answer"]) for item in payload["answers"]}
 
 

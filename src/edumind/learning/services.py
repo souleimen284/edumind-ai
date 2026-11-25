@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from edumind.math.compare import compare_answers
+from edumind.rag.jsonutil import loads_lenient
 from edumind.math.quiz import QUIZ_RULES, validate_math_quiz
 from edumind.math.tutoring import build_math_context, is_math_results
 from edumind.rag.context_builder import build_context
@@ -27,7 +28,7 @@ from .topics import normalize_text, normalize_topic, normalize_true_false
 
 
 def _parse_json(raw: str) -> dict:
-    return json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip(), flags=re.I))
+    return loads_lenient(raw)
 
 
 MAX_QUESTION_SCORE = 10.0
