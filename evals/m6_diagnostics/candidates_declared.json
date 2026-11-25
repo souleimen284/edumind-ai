@@ -1,0 +1,44 @@
+{
+  "_comment": "Sealed-evaluation declaration (Milestone 6). Candidates selected from DEV evidence only (evals/m6_diagnostics/dev_findings_2026-11-25.md); approved by the project owner on 2026-11-25 for EVALUATION ONLY, not for production deployment. Models are loaded in memory; the production ChromaDB index and retrieval configuration are not touched. Config fields are those of dev_diagnostics.Config and are copied verbatim from the dev run.",
+  "approved_by": "project owner (chat approval, 2026-11-25)",
+  "approval_scope": "evaluation only; no re-embedding or modification of data/chroma_db; no change to production retrieval settings",
+  "dev_evidence": "evals/m6_diagnostics/dev_dense_hybrid_20261125.json",
+  "baseline": {
+    "name": "B0_baseline",
+    "factor": "baseline",
+    "model": "minilm",
+    "text": "as_indexed",
+    "bm25_text": "as_indexed",
+    "fold_accents_bm25": false,
+    "pool": 10,
+    "rrf_k": 60,
+    "dedup": "none",
+    "mode": "hybrid"
+  },
+  "candidates": [
+    {
+      "name": "C3_multi_minilm_pool30_dedup",
+      "factor": "combo",
+      "model": "multi_minilm",
+      "text": "as_indexed",
+      "bm25_text": "as_indexed",
+      "fold_accents_bm25": false,
+      "pool": 30,
+      "rrf_k": 60,
+      "dedup": "post",
+      "mode": "hybrid"
+    },
+    {
+      "name": "C3_e5_small_pool30_dedup",
+      "factor": "combo",
+      "model": "e5_small",
+      "text": "as_indexed",
+      "bm25_text": "as_indexed",
+      "fold_accents_bm25": false,
+      "pool": 30,
+      "rrf_k": 60,
+      "dedup": "post",
+      "mode": "hybrid"
+    }
+  ]
+}
