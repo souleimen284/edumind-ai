@@ -17,12 +17,32 @@ export interface Personalization {
   [key: string]: unknown;
 }
 
+export type GuardrailStatus = "ok" | "warning" | "rejected" | "failed";
+
+/** Outcome of the backend guardrails for one reply. Carries no rule names or internals. */
+export interface GuardrailInfo {
+  status: GuardrailStatus;
+  category: string | null;
+  notes: string[];
+  retries: number;
+}
+
+export interface GuardrailStats {
+  since?: string;
+  guards: Record<string, { checks: number; actions: Record<string, number>; latency_ms_avg: number; latency_ms_max: number }>;
+  categories: Record<string, number>;
+  failure_stages: Record<string, number>;
+  retries: number;
+}
+
 export interface TutorResponse {
   conversation_id: string;
   answer: string;
   sources: SourceItem[];
   insufficient_context: boolean;
   personalization: Personalization | null;
+  /** Absent on older backends. */
+  guardrail?: GuardrailInfo | null;
 }
 
 export interface HistoryResponse {

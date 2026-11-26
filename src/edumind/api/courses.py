@@ -15,6 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from edumind.config import Settings
+from edumind.guardrails.injection_detector import assess
 from edumind.ingestion.chunker import DocumentChunker
 from edumind.ingestion.pdf_loader import PDFLoader
 from edumind.ingestion.vector_store import ChromaKnowledgeBase
@@ -35,6 +36,7 @@ class IngestJob:
     pages: int = 0
     text_pages: int = 0
     chunks_added: int = 0
+    suspicious_passages: int = 0  # passages with AI-directed instructions: kept out of answers by the context guard
     started_at: float = field(default_factory=time.time)
     finished_at: float | None = None
 
@@ -69,6 +71,7 @@ def create_courses_router(knowledge_base: ChromaKnowledgeBase, settings: Setting
                     chunks = DocumentChunker(settings.chunk_size, settings.chunk_overlap).split_documents(
                         pages, job.course_id
                     )
+                job.suspicious_passages = sum(1 for chunk in chunks if assess(chunk.page_content, context_mode=True).suspicious)
                 job.message = f"Indexing {len(chunks)} passages (this can take a few minutes)"
                 job.chunks_added = knowledge_base.add_documents(chunks, job.course_id)
                 job.status = "done"
@@ -76,6 +79,9 @@ def create_courses_router(knowledge_base: ChromaKnowledgeBase, settings: Setting
                     f"Indexed {job.chunks_added} new passages." if job.chunks_added
                     else "Nothing new: this exact content was already indexed for this course."
                 )
+                if job.suspicious_passages:
+                    job.message += (f" {job.suspicious_passages} passage(s) contain text that looks like instructions to an AI; "
+                                    "they are ignored when answering.")
             except Exception as error:  # reported to the user; never crash the server thread
                 logger.warning("Course ingestion failed for %s: %s", job.course_id, error)
                 job.status, job.message = "failed", f"{type(error).__name__}: {error}"[:300]

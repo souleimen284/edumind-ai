@@ -11,6 +11,23 @@ from .schemas import (
 )
 
 
+def _public_guardrail(guardrail: dict | None) -> dict | None:
+    """Only outcome fields reach the client: no rule names, prompts or settings."""
+    if not guardrail:
+        return None
+    return {
+        "status": guardrail.get("status", "ok"), "category": guardrail.get("category"),
+        "notes": [note for note in guardrail.get("notes", []) if note in PUBLIC_NOTES],
+        "retries": guardrail.get("retries", 0),
+    }
+
+
+# Note codes safe to show a student (rule names of the injection detector are deliberately excluded).
+PUBLIC_NOTES = {"invalid_citation", "missing_citation", "unsupported_citation", "formula_not_in_context",
+                "unreliable_page", "malformed_latex", "truncated", "embedded_instructions", "missing_provenance",
+                "no_page", "empty_text"}
+
+
 def create_router(service) -> APIRouter:
     router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -39,6 +56,7 @@ def create_router(service) -> APIRouter:
             answer=state.get("answer", ""),
             sources=state.get("sources", []),
             insufficient_context=bool(state.get("insufficient_context", False)),
+            guardrail=_public_guardrail(state.get("guardrail")),
             personalization=(
                 state["adaptation"] if (state.get("adaptation") or {}).get("personalized") else None
             ),

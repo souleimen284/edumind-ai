@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from edumind.guardrails.prompting import wrap_untrusted_context
 from edumind.retrieval.models import RetrievalResult
 
 KIND_LABELS = {
@@ -83,7 +84,7 @@ def math_tutor_prompt(intent: str, question: str, context: str, adaptation: str 
 Intent: {intent}
 Question: {question}
 Course context (each passage is labelled with its page and its type):
-{context or "[No relevant course context.]"}
+{wrap_untrusted_context(context or "[No relevant course context.]")}
 {student_block}Rules:
 - Use ONLY the course context for definitions, theorems and formulas. Never invent a formula, a property or a page number.
 - Keep mathematical notation exactly as in the context; write your own formulas in LaTeX between $...$.

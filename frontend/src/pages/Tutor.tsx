@@ -3,6 +3,7 @@ import { Markdown } from "../components/Markdown";
 import { Sources } from "../components/Sources";
 import { Badge, Button, Card, Empty, ErrorBanner, Spinner, field } from "../components/ui";
 import { splitAnswerNotes } from "../lib/answerNotes";
+import type { GuardrailInfo } from "../lib/types";
 import { useApp, type ChatMessage } from "../state/AppState";
 
 const EXAMPLES = [
@@ -10,6 +11,46 @@ const EXAMPLES = [
   "Comment montrer qu'une suite est croissante ?",
   "Comment résoudre une équation du second degré dans C quand le discriminant est négatif ?",
 ];
+
+const NOTE_TEXT: Record<string, string> = {
+  invalid_citation: "Some page references in this answer could not be matched to the course pages that were retrieved.",
+  missing_citation: "This answer does not cite a course page.",
+  unverified_math: "Some formulas come from pages that were not extracted reliably, or could not be checked against the course text. Verify them in the textbook.",
+  formula_not_in_context: "Some formulas in this answer do not appear in the retrieved course text. Verify them in the textbook.",
+  embedded_instructions: "Some retrieved text looked like instructions and was ignored.",
+};
+
+/** Distinct, rule-free messages for each guardrail outcome. Provider failures are not shown here (they are errors). */
+export function GuardrailNotice({ guardrail }: { guardrail?: GuardrailInfo | null }) {
+  if (!guardrail || guardrail.status === "ok") return null;
+  if (guardrail.status === "rejected") {
+    return (
+      <div role="note" data-testid="guardrail-rejected" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        <p className="font-medium">Message not processed</p>
+        <p>This message cannot be answered as written. Ask a question about your course instead.</p>
+      </div>
+    );
+  }
+  if (guardrail.status === "failed") {
+    return (
+      <div role="alert" data-testid="guardrail-failed" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        <p className="font-medium">Answer failed validation</p>
+        <p>The reply could not be checked reliably, so it was withheld. This is not a lack of course material: try asking again or rephrase.</p>
+      </div>
+    );
+  }
+  const lines = [...new Set([guardrail.category ?? "", ...guardrail.notes])].map((key) => NOTE_TEXT[key]).filter(Boolean);
+  if (guardrail.category === "invalid_retrieval" && !lines.length) {
+    lines.push("Some retrieved course passages were unusable and were left out.");
+  }
+  if (!lines.length) return null;
+  return (
+    <div role="note" data-testid="guardrail-warning" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+      <p className="font-medium">Reliability warning</p>
+      <ul className="mt-1 list-disc space-y-1 pl-5">{lines.map((line) => <li key={line}>{line}</li>)}</ul>
+    </div>
+  );
+}
 
 function AssistantMessage({ message }: { message: ChatMessage }) {
   const { body, notes } = splitAnswerNotes(message.content);
@@ -24,6 +65,7 @@ function AssistantMessage({ message }: { message: ChatMessage }) {
           </Badge>
         )}
       </div>
+      <GuardrailNotice guardrail={message.guardrail} />
       {message.insufficientContext && (
         <div role="note" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="font-medium">Insufficient course context</p>
@@ -46,7 +88,7 @@ function AssistantMessage({ message }: { message: ChatMessage }) {
       ) : (
         <Sources sources={message.sources ?? []} />
       )}
-      {!message.fromHistory && !(message.sources ?? []).length && (
+      {!message.fromHistory && !(message.sources ?? []).length && !message.guardrail?.status.match(/rejected/) && (
         <p className="mt-3 border-t border-slate-100 pt-2 text-xs text-slate-400">No sources were retrieved for this answer.</p>
       )}
     </Card>

@@ -5,11 +5,17 @@ import logging
 import re
 from typing import Any
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, RemoveMessage
 
 from edumind.rag.context_builder import build_context
+from edumind.guardrails import (
+    ContextGuard, GuardrailConfig, InputGuard, OutputGuard, monitor, screen_plain, validate_citations,
+)
+from edumind.guardrails.output_guard import SAFE_LEAK_MESSAGE
+from edumind.guardrails import math_guard
+from edumind.guardrails.input_guard import is_french, sanitize
 from edumind.math.tutoring import (
-    build_math_context, check_math_answer, format_check_notes, is_math_results, math_tutor_prompt,
+    MathChecks, build_math_context, format_check_notes, is_math_results, math_tutor_prompt,
 )
 from edumind.rag.jsonutil import loads_lenient
 from edumind.rag.providers import LLMProvider
@@ -65,10 +71,63 @@ class TutorNodes:
         self.retriever = retriever
         self.llm = llm
         self.top_k = top_k
+        self.config = GuardrailConfig.from_environment()
+        self.input_guard = InputGuard(self.config)
+        self.context_guard = ContextGuard()
+        self.output_guard = OutputGuard(self.config)
 
     @staticmethod
     def _question(state: TutorState) -> str:
-        return str(state["messages"][-1].content)
+        return sanitize(str(state["messages"][-1].content))
+
+    # -- guardrail nodes -------------------------------------------------------------------------
+    def guard_input(self, state: TutorState) -> TutorState:
+        """First node: validate the message before any model sees it. A refused message is removed from the
+        stored history so that it can never reach a later prompt as 'conversation history'."""
+        decision = self.input_guard.check(state["messages"][-1].content, state.get("thread_id", ""))
+        fresh = {"guardrail": {"status": "ok", "category": None, "notes": [], "retries": 0},
+                 "retry_count": 0, "guard_feedback": "", "draft": {}}
+        if decision.passed:
+            return fresh
+        return {
+            **fresh,
+            "guardrail": {"status": "rejected", "category": decision.category, "notes": decision.reasons[:1], "retries": 0},
+            "answer": decision.message, "sources": [], "insufficient_context": False, "intent": "GENERAL",
+            "messages": [RemoveMessage(id=state["messages"][-1].id)],
+        }
+
+    def guard_context(self, state: TutorState) -> TutorState:
+        """After retrieval: drop passages with invalid provenance, no content or embedded instructions."""
+        documents = state.get("retrieved_documents", [])
+        report = self.context_guard.check(documents)
+        guardrail = dict(state.get("guardrail") or {})
+        guardrail["dropped_passages"] = len(report.issues)
+        guardrail["unreliable_pages"] = report.unreliable_pages
+        if report.action == "reject":
+            guardrail.update(status="warning", category=report.category)
+        elif report.action == "warn":
+            guardrail.update(status="warning", category=report.category)
+            guardrail["notes"] = list(guardrail.get("notes", [])) + report.reasons
+        return {"retrieved_documents": [documents[i] for i in report.usable], "guardrail": guardrail}
+
+    def no_context(self, state: TutorState) -> TutorState:
+        """Retrieval gave nothing usable: say so without a model call (insufficient context vs invalid data)."""
+        category = (state.get("guardrail") or {}).get("category") or "insufficient_context"
+        french = is_french(state.get("current_question", ""))
+        if category == "invalid_retrieval":
+            answer = ("Les passages retrouvés n'ont pas pu être utilisés de façon fiable (source ou contenu invalide). "
+                      "Réessayez, ou réimportez le cours." if french else
+                      "The retrieved passages could not be used reliably (invalid source or content). "
+                      "Please try again, or re-upload the course.")
+        else:
+            answer = ("Le cours sélectionné ne contient pas d'information qui répond à cette question, donc je ne vais "
+                      "pas deviner. Reformulez la question ou vérifiez que le bon cours est sélectionné." if french else
+                      "The selected course does not contain material that answers this question, so I won't guess. "
+                      "Try rephrasing it, or check that the right course is selected.")
+        guardrail = dict(state.get("guardrail") or {})
+        guardrail.update(status="warning", category=category)
+        return {"answer": answer, "sources": [], "insufficient_context": category == "insufficient_context",
+                "guardrail": guardrail, "messages": [AIMessage(content=answer)]}
 
     def classify_intent(self, state: TutorState) -> TutorState:
         question = self._question(state)
@@ -93,79 +152,140 @@ class TutorNodes:
             ]
         }
 
-    def answer(self, state: TutorState) -> TutorState:
-        documents = [
-            RetrievalResult(
-                text=item["text"],
-                metadata=item["metadata"],
-                score=float(item["score"]),
-            )
+    # -- generation, validation, delivery (graph nodes; answer() chains them for direct callers) ------------
+    @staticmethod
+    def _documents(state: TutorState) -> list[RetrievalResult]:
+        return [
+            RetrievalResult(text=item["text"], metadata=item["metadata"], score=float(item["score"]))
             for item in state.get("retrieved_documents", [])
         ]
+
+    def generate(self, state: TutorState) -> TutorState:
+        """One model call. Provider failures (RuntimeError/LLMError) are not guardrail outcomes: they propagate."""
+        documents = self._documents(state)
         math_mode = is_math_results(documents)
         context = build_math_context(documents) if math_mode else build_context(documents)
         prompt_builder = math_tutor_prompt if math_mode else tutor_prompt
-        cited_pages: list[int] = []
-        try:
-            raw_reply = self.llm.generate(
-                prompt_builder(
-                    state["intent"], state["standalone_question"], context,
-                    (state.get("adaptation") or {}).get("instructions"),
-                )
-            )
-            payload = _json(raw_reply)
-            answer = str(payload["answer"])
-            # A reply with an answer but no flag is an answer: only an explicit true marks it insufficient.
-            insufficient = payload.get("insufficient_context", False) is True
-            if math_mode:
-                cited_pages = [int(page) for page in payload.get("cited_pages") or []
-                               if str(page).strip().isdigit()]
-        except RuntimeError:
-            # The model could not be reached or refused (quota, network, outage). That is not "the course
-            # lacks material": let the API report it (HTTP 502 with the reason) so the student can retry.
-            raise
-        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
-            reason = f"{type(error).__name__}: {error}"[:200]
-            preview = locals().get("raw_reply")
-            logger.warning("Tutor answer failed (%s)%s", reason,
-                           f"; model reply started with: {str(preview)[:200]!r}" if preview else "; no model reply")
-            answer = f"I could not produce a reliable answer from the course context. ({reason})"
-            insufficient = True
-            math_mode = False
-        if math_mode:
-            answer += format_check_notes(
-                check_math_answer(answer, cited_pages, documents, state.get("standalone_question", ""))
-            )
-        sources = [
-            {
-                "filename": document.source_filename,
-                "page_number": document.page_number,
-                "relevant_excerpt": document.text,
-            }
-            for document in documents
-        ]
+        prompt = prompt_builder(
+            state["intent"], state["standalone_question"], context,
+            (state.get("adaptation") or {}).get("instructions"),
+        )
+        if state.get("guard_feedback"):
+            prompt += "\nYour previous reply was rejected by a validator. " + state["guard_feedback"] + "\n"
+        return {"draft": {"raw": self.llm.generate(prompt)}}
+
+    def validate_output(self, state: TutorState) -> TutorState:
+        """Structure, leakage, citations. Sets ``guard_retry`` when one bounded regeneration is worthwhile."""
+        documents = self._documents(state)
+        retries = int(state.get("retry_count", 0))
+        can_retry = retries < self.config.max_retries
+        draft = dict(state.get("draft") or {})
+        report = self.output_guard.check(draft.get("raw", ""))
+        guardrail = dict(state.get("guardrail") or {})
+        if report.action == "retry" or report.action == "reject":
+            draft.update(reply=None, reason=",".join(report.reasons) or "invalid_output", leak=report.redacted,
+                         preview=str(draft.get("raw", ""))[:120])
+            guardrail.update(status="failed", category="invalid_output")
+            if report.action == "retry" and can_retry:
+                monitor.record("output", "retry", "invalid_output", "generation", 0.0, retries=1)
+                return {"draft": draft, "guardrail": guardrail, "retry_count": retries + 1, "guard_retry": True,
+                        "guard_feedback": "Return valid JSON exactly in the requested shape with a non-empty answer."}
+            return {"draft": draft, "guardrail": guardrail, "guard_retry": False}
+        reply = report.reply
+        draft["reply"] = reply.model_dump()
+        draft["output_reasons"] = report.reasons
+        retrieved_pages = {doc.page_number for doc in documents}
+        citations = validate_citations(reply.answer, reply.cited_pages, retrieved_pages, reply.insufficient_context)
+        draft["citation"] = {"invalid": citations.invalid_pages, "missing": citations.missing}
+        if citations.action == "retry" and can_retry:
+            monitor.record("citation", "retry", "invalid_citation", "generation", 0.0, retries=1)
+            return {"draft": draft, "retry_count": retries + 1, "guard_retry": True,
+                    "guard_feedback": citations.feedback(sorted(retrieved_pages))}
+        return {"draft": draft, "guard_retry": False}
+
+    def deliver(self, state: TutorState) -> TutorState:
+        documents = self._documents(state)
+        draft = state.get("draft") or {}
+        guardrail = dict(state.get("guardrail") or {})
+        guardrail["retries"] = int(state.get("retry_count", 0))
+        reply = draft.get("reply")
+        if reply is None:  # validation failed after the allowed retry: honest failure, never a guessed answer
+            reason = str(draft.get("reason", "invalid_output"))[:200]
+            if draft.get("leak"):
+                answer = SAFE_LEAK_MESSAGE[1 if is_french(state.get("current_question", "")) else 0]
+            else:
+                answer = f"I could not produce a reliable answer from the course context. ({reason})"
+                logger.warning("Tutor answer failed (%s)%s", reason,
+                               f"; model reply started with: {draft['preview']!r}" if draft.get("preview") else "; no model reply")
+            guardrail.update(status="failed", category="invalid_output")
+            return {"answer": answer, "sources": self._sources(documents), "insufficient_context": False,
+                    "guardrail": guardrail, "messages": [AIMessage(content=answer)]}
+        answer, insufficient, cited = reply["answer"], reply["insufficient_context"], reply["cited_pages"]
+        notes = list(guardrail.get("notes", []))
+        if is_math_results(documents):
+            report = math_guard.check_answer(answer, cited, documents, state.get("standalone_question", ""))
+            answer += math_guard.notes(report)
+            if report.action == "warn":
+                guardrail.update(status="warning", category="unverified_math")
+                notes += report.reasons
+        else:
+            invalid = (draft.get("citation") or {}).get("invalid", [])
+            if invalid:
+                answer += format_check_notes(MathChecks(unsupported_citations=sorted(invalid)))
+        citation = draft.get("citation") or {}
+        if citation.get("invalid"):
+            guardrail.update(status="warning", category="invalid_citation")
+            notes.append("invalid_citation")
+        if citation.get("missing"):
+            guardrail.setdefault("category", "invalid_citation")
+            guardrail["status"] = "warning" if guardrail.get("status") != "failed" else "failed"
+            guardrail["category"] = guardrail.get("category") or "invalid_citation"
+            notes.append("missing_citation")
+        if draft.get("output_reasons"):
+            notes += draft["output_reasons"]
+        guardrail["notes"] = list(dict.fromkeys(notes))
         return {
-            "answer": answer,
-            "sources": sources,
+            "answer": answer, "sources": self._sources(documents),
             "insufficient_context": insufficient or not documents,
-            "messages": [AIMessage(content=answer)],
+            "guardrail": guardrail, "messages": [AIMessage(content=answer)],
         }
 
+    @staticmethod
+    def _sources(documents: list[RetrievalResult]) -> list[dict[str, Any]]:
+        return [
+            {"filename": d.source_filename, "page_number": d.page_number, "relevant_excerpt": d.text}
+            for d in documents
+        ]
+
+    def answer(self, state: TutorState) -> TutorState:
+        """generate -> validate (bounded retries) -> deliver, for callers that do not run the graph."""
+        update: dict[str, Any] = dict(state)
+        update.update(self.generate(update))
+        update.update(self.validate_output(update))
+        while update.get("guard_retry"):
+            update.update(self.generate(update))
+            update.update(self.validate_output(update))
+        return self.deliver(update)  # type: ignore[arg-type]
+
     def explanation(self, state: TutorState) -> TutorState:
-        return self.answer(state)
+        return self.generate(state)
 
     def summarize(self, state: TutorState) -> TutorState:
-        return self.answer(state)
+        return self.generate(state)
 
     def compare(self, state: TutorState) -> TutorState:
-        return self.answer(state)
+        return self.generate(state)
 
     def clarify(self, state: TutorState) -> TutorState:
-        return self.answer(state)
+        return self.generate(state)
 
     def general(self, state: TutorState) -> TutorState:
-        answer = plain_reply(self.llm.generate(general_prompt(state["messages"])))
-        return {"answer": answer, "sources": [], "insufficient_context": False, "messages": [AIMessage(content=answer)]}
+        answer, flagged = screen_plain(plain_reply(self.llm.generate(general_prompt(state["messages"]))))
+        guardrail = dict(state.get("guardrail") or {})
+        if flagged:
+            guardrail.update(status="warning", category="invalid_output", notes=["internal_leak"])
+        return {"answer": answer, "sources": [], "insufficient_context": False, "guardrail": guardrail,
+                "messages": [AIMessage(content=answer)]}
 
     def learning_request(self, state: TutorState) -> TutorState:
         messages = {

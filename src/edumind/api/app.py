@@ -10,6 +10,8 @@ from edumind.config import Settings
 from edumind.graph.tutor_graph import TutorGraph
 from edumind.rag.providers import create_llm_provider
 
+from edumind.guardrails import monitor
+
 from .courses import create_courses_router
 from edumind.retrieval.bm25_retriever import BM25Retriever
 from edumind.retrieval.dense_retriever import DenseRetriever
@@ -58,6 +60,11 @@ def create_app(
     app.include_router(create_router(ConversationService(tutor)))
     if knowledge_base is not None:
         app.include_router(create_courses_router(knowledge_base, settings))
+
+    @app.get("/system/guardrails", tags=["system"])
+    def guardrail_stats() -> dict:
+        """Aggregated guardrail counters since the server started (metadata only, no message text)."""
+        return monitor.snapshot()
 
     @app.get("/system/llm", tags=["system"])
     def active_llm() -> dict:

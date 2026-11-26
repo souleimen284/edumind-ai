@@ -159,6 +159,7 @@ export const api = {
       query: { course_id: courseId },
     }),
   /** Active LLM provider and model (never credentials). */
+  guardrailStats: () => request<import("./types").GuardrailStats>("GET", "/system/guardrails"),
   llmInfo: () => request<{ provider: string; model: string }>("GET", "/system/llm"),
   /** FastAPI publishes its own route table; reading it is a real connectivity check. */
   openApi: () =>

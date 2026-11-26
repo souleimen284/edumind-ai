@@ -25,3 +25,9 @@ class TutorState(TypedDict, total=False):
     student_id: str
     student_context: dict[str, Any]
     adaptation: dict[str, Any]
+    thread_id: str
+    guardrail: dict[str, Any]      # status ok|warning|rejected|failed, category, notes, retries
+    draft: dict[str, Any]          # raw model reply and its validation results (internal)
+    retry_count: int
+    guard_retry: bool
+    guard_feedback: str

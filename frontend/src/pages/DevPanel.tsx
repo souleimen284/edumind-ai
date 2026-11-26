@@ -3,7 +3,7 @@ import { Badge, Button, Card, ErrorBanner, Spinner } from "../components/ui";
 import { api, apiBase } from "../lib/api";
 import { splitAnswerNotes } from "../lib/answerNotes";
 import { callLog, useCallLog } from "../lib/callLog";
-import type { TutorResponse } from "../lib/types";
+import type { GuardrailStats, TutorResponse } from "../lib/types";
 import { useApp } from "../state/AppState";
 
 function Json({ value }: { value: unknown }) {
@@ -19,6 +19,7 @@ export function DevPanel() {
   const calls = useCallLog();
   const [status, setStatus] = useState<{ ok: boolean; title?: string; version?: string; routes?: string[]; ms?: number } | null>(null);
   const [llm, setLlm] = useState<{ provider: string; model: string } | null>(null);
+  const [guards, setGuards] = useState<GuardrailStats | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -30,6 +31,7 @@ export function DevPanel() {
       const doc = await api.openApi();
       setStatus({ ok: true, title: doc.info?.title, version: doc.info?.version, routes: Object.keys(doc.paths ?? {}), ms: Math.round(performance.now() - started) });
       try { setLlm(await api.llmInfo()); } catch { setLlm(null); } // older backends have no such route
+      try { setGuards(await api.guardrailStats()); } catch { setGuards(null); }
     } catch (e) {
       setStatus({ ok: false }); setError(e);
     } finally {
@@ -97,6 +99,28 @@ export function DevPanel() {
             <Json value={app.lastTutor.payload} />
           </div>
         )}
+      </Card>
+
+      <Card>
+        <h2 className="mb-2 font-semibold">Guardrails</h2>
+        <div className="flex flex-wrap gap-2 text-sm">
+          <Badge tone={payload?.guardrail?.status === "ok" || !payload?.guardrail ? "green" : "amber"}>last reply: {payload?.guardrail?.status ?? "n/a"}</Badge>
+          {payload?.guardrail?.category && <Badge tone="amber">category: {payload.guardrail.category}</Badge>}
+          <Badge>retries: {payload?.guardrail?.retries ?? 0}</Badge>
+        </div>
+        {guards ? (
+          <div className="mt-3 text-sm">
+            <p className="text-xs text-slate-500">Counters since backend start (metadata only, no message text).</p>
+            <ul className="mt-1 grid gap-x-6 sm:grid-cols-2">
+              {Object.entries(guards.guards).map(([name, g]) => (
+                <li key={name}><code>{name}</code>: {g.checks} checks · avg {g.latency_ms_avg} ms · {Object.entries(g.actions).map(([a, n]) => `${a} ${n}`).join(", ")}</li>
+              ))}
+              <li>retries: {guards.retries}</li>
+            </ul>
+            {Object.keys(guards.categories).length > 0 && <p className="mt-1">Categories: {Object.entries(guards.categories).map(([c, n]) => `${c} ${n}`).join(", ")}</p>}
+            {Object.keys(guards.failure_stages).length > 0 && <p>Failure stages: {Object.entries(guards.failure_stages).map(([c, n]) => `${c} ${n}`).join(", ")}</p>}
+          </div>
+        ) : <p className="mt-2 text-sm text-slate-500">Statistics unavailable (older backend).</p>}
       </Card>
 
       <Card>

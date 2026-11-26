@@ -4,7 +4,7 @@ import {
   loadConversations, loadSettings, saveConversations, saveSettings,
   type Settings, type StoredConversation,
 } from "../lib/storage";
-import type { Personalization, SourceItem } from "../lib/types";
+import type { GuardrailInfo, Personalization, SourceItem } from "../lib/types";
 
 export interface ChatMessage {
   id: string;
@@ -12,6 +12,7 @@ export interface ChatMessage {
   content: string;
   sources?: SourceItem[];
   insufficientContext?: boolean;
+  guardrail?: GuardrailInfo | null;
   personalization?: Personalization | null;
   /** True when this message came from /history, which stores only role and text. */
   fromHistory?: boolean;
@@ -151,7 +152,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           ...(current[id] ?? []),
           {
             id: nextId(), role: "assistant", content: response.answer, sources: response.sources,
-            insufficientContext: response.insufficient_context, personalization: response.personalization,
+            insufficientContext: response.insufficient_context, guardrail: response.guardrail ?? null, personalization: response.personalization,
           },
         ],
       }));

@@ -26,6 +26,8 @@ class TutorMessageResponse(BaseModel):
     insufficient_context: bool
     # How the answer was adapted to the student (None when no student_id was given).
     personalization: dict | None = None
+    # Guardrail outcome: status ok|warning|rejected|failed, category, notes (codes), retries. Never hidden rules.
+    guardrail: dict | None = None
 
 
 class HistoryResponse(BaseModel):

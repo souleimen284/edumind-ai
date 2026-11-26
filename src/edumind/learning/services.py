@@ -9,7 +9,8 @@ from sqlalchemy import select
 
 from edumind.math.compare import compare_answers
 from edumind.rag.jsonutil import loads_lenient
-from edumind.math.quiz import QUIZ_RULES, validate_math_quiz
+from edumind.guardrails import GuardrailConfig, QuizValidationError, validate_quiz, wrap_untrusted_context
+from edumind.math.quiz import QUIZ_RULES
 from edumind.math.tutoring import build_math_context, is_math_results
 from edumind.rag.context_builder import build_context
 from edumind.rag.providers import LLMProvider
@@ -118,33 +119,32 @@ class QuizService:
             "question_text, question_type, topic, difficulty, options, expected_answer, explanation, "
             "correct_option, source_filename, source_page. Use only the context and cite its page.\n"
             + (QUIZ_RULES + "\n" if math_mode else "")
-            + f"Context:\n{context}"
+            + f"Context:\n{wrap_untrusted_context(context)}"
         )
         validation = None
-        attempts = 2 if math_mode else 1
+        attempts = 1 + GuardrailConfig.from_environment().quiz_regenerations  # one controlled regeneration
         feedback = ""
         for attempt in range(attempts):
             try:
                 quiz_data = GeneratedQuiz.model_validate(_parse_json(self.llm.generate(prompt + feedback)))
+            except RuntimeError:
+                raise  # the provider failed (quota, key, timeout): report that, not "invalid quiz"
             except Exception as error:
-                if math_mode and attempt + 1 < attempts:
+                if attempt + 1 < attempts:
                     feedback = "\nThe previous reply was not valid quiz JSON for the schema; follow the format exactly."
                     continue
                 raise RuntimeError("LLM returned an invalid quiz") from error
-            if not math_mode:
-                break
-            if len(quiz_data.questions) != request.question_count:
-                break  # reported below as before
-            validation = validate_math_quiz(quiz_data.questions, results, self.llm)
+            validation = validate_quiz(
+                quiz_data.questions, results, math_mode=math_mode, llm=self.llm,
+                requested_types=list(request.question_types), requested_count=request.question_count,
+            )
             if validation.ok:
                 break
             if attempt + 1 < attempts:
                 feedback = ("\nYour previous attempt had these problems; fix them and regenerate:\n- "
                             + "\n- ".join(validation.problems))
         if validation is not None and not validation.ok:
-            raise ValueError("Generated math quiz failed validation: " + "; ".join(validation.problems))
-        if len(quiz_data.questions) != request.question_count:
-            raise ValueError("LLM returned an unexpected number of questions")
+            raise QuizValidationError(validation.problems)
         normalized = [question.question_text.strip().lower() for question in quiz_data.questions]
         if len(set(normalized)) != len(normalized):
             raise ValueError("Generated quiz contains duplicate questions")
@@ -171,7 +171,7 @@ class QuizService:
             session.add(quiz)
         response = {**self.public_quiz(quiz), "adaptive_difficulty": request.difficulty is None,
                     "difficulty_reason": difficulty_reason}
-        if validation is not None:
+        if validation is not None and math_mode:
             response["math_validation"] = validation.summary()
         return response
 

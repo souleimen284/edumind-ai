@@ -55,6 +55,9 @@ export function hintFor(message: string): string | null {
   if (/HTTP 404|unavailable|model/i.test(message) && /model/i.test(message)) {
     return "The configured model is not available. Check LLM_MODEL in the backend settings and restart the backend.";
   }
+  if (/failed validation|invalid quiz|independent solution|not in the retrieved context/i.test(message)) {
+    return "The generated quiz failed the automatic quality checks (answers, sources or math). It was not saved. Press Retry to generate a new one.";
+  }
   if (/network|could not reach|did not answer in time/i.test(message)) {
     return "The language model service could not be reached. Check the internet connection, then press Retry.";
   }
