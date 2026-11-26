@@ -290,3 +290,113 @@ describe("Developer panel", () => {
     expect(await screen.findByText("Unreachable")).toBeInTheDocument();
   });
 });
+
+describe("Courses page", () => {
+  const pdf = () => new File(["%PDF-1.4"], "livre.pdf", { type: "application/pdf" });
+  const job = (over: Record<string, unknown> = {}) => ({
+    id: "j1", course_id: "physique", filename: "livre.pdf", profile: "default", status: "running",
+    message: "Indexing 12 passages", pages: 3, text_pages: 3, chunks_added: 0, ...over,
+  });
+
+  async function openCourses(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole("button", { name: "Courses" }));
+  }
+
+  it("lists indexed courses and offers an empty state", async () => {
+    const user = userEvent.setup();
+    mockFetch([{ method: "GET", match: /\/courses$/, body: { courses: [{ course_id: "math", chunks: 120, files: ["book.pdf"], pages: 40 }] } }]);
+    render(<App />);
+    await openCourses(user);
+    expect(await screen.findByText("book.pdf · 40 pages · 120 passages")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use in tutor" })).toBeInTheDocument();
+  });
+
+  it("validates the course id and the file before allowing an upload", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    mockFetch([{ method: "GET", match: /\/courses$/, body: { courses: [] } }]);
+    render(<App />);
+    await openCourses(user);
+    await screen.findByText("No course yet");
+    const submit = screen.getByRole("button", { name: "Upload and index" });
+    await user.type(screen.getByLabelText("Course id"), "bad id!");
+    expect(screen.getByRole("alert")).toHaveTextContent("1–50 letters");
+    await user.upload(screen.getByLabelText("PDF file"), new File(["x"], "notes.txt", { type: "text/plain" }));
+    expect(screen.getAllByRole("alert").some((a) => /Choose a PDF/.test(a.textContent ?? ""))).toBe(true);
+    expect(submit).toBeDisabled();
+  });
+
+  it("uploads the PDF, follows the indexing job and offers to open the course", async () => {
+    const user = userEvent.setup();
+    let polls = 0;
+    const { calls } = mockFetch([
+      { method: "GET", match: /\/courses$/, body: { courses: [] } },
+      { method: "POST", match: /\/courses\?/, status: 202, body: job() },
+      { method: "GET", match: /courses\/jobs\/j1$/, handler: () => ({ body: ++polls < 2 ? job() : job({ status: "done", message: "Indexed 12 new passages.", chunks_added: 12 }) }) },
+    ]);
+    render(<App />);
+    await openCourses(user);
+    await screen.findByText("No course yet");
+    await user.type(screen.getByLabelText("Course id"), "physique");
+    await user.upload(screen.getByLabelText("PDF file"), pdf());
+    await user.click(screen.getByRole("button", { name: "Upload and index" }));
+    const post = calls.find((c) => c.method === "POST")!;
+    expect(post.url).toMatch(/course_id=physique/);
+    expect(post.url).toMatch(/filename=livre\.pdf/);
+    expect(post.url).toMatch(/chunking_profile=default/);
+    expect(post.url).not.toMatch(/append/);
+    expect(await screen.findByText(/Indexed 12 new passages/, undefined, { timeout: 6000 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open in AI Tutor" })).toBeInTheDocument();
+  }, 10000);
+
+  it("asks for confirmation before adding to an existing course and sends append", async () => {
+    const user = userEvent.setup();
+    const { calls } = mockFetch([
+      { method: "GET", match: /\/courses$/, body: { courses: [{ course_id: "math", chunks: 5, files: ["b.pdf"], pages: 2 }] } },
+      { method: "POST", match: /\/courses\?/, status: 202, body: job({ course_id: "math" }) },
+      { method: "GET", match: /courses\/jobs\/j1$/, body: job({ course_id: "math", status: "done", message: "Indexed 3 new passages." }) },
+    ]);
+    render(<App />);
+    await openCourses(user);
+    await screen.findByText("b.pdf · 2 pages · 5 passages");
+    await user.type(screen.getByLabelText("Course id"), "math");
+    await user.upload(screen.getByLabelText("PDF file"), pdf());
+    const submit = screen.getByRole("button", { name: "Upload and index" });
+    expect(submit).toBeDisabled();
+    await user.click(screen.getByRole("checkbox"));
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    expect(calls.find((c) => c.method === "POST")!.url).toMatch(/append=true/);
+  });
+
+  it("shows a failed indexing job and a rejected upload as errors", async () => {
+    const user = userEvent.setup();
+    mockFetch([
+      { method: "GET", match: /\/courses$/, body: { courses: [] } },
+      { method: "POST", match: /\/courses\?/, status: 409, body: { detail: "Course 'x' already exists." } },
+    ]);
+    render(<App />);
+    await openCourses(user);
+    await screen.findByText("No course yet");
+    await user.type(screen.getByLabelText("Course id"), "x");
+    await user.upload(screen.getByLabelText("PDF file"), pdf());
+    await user.click(screen.getByRole("button", { name: "Upload and index" }));
+    expect(await screen.findByText(/already exists/)).toBeInTheDocument();
+  });
+
+  it("reports a job that failed during indexing", async () => {
+    const user = userEvent.setup();
+    mockFetch([
+      { method: "GET", match: /\/courses$/, body: { courses: [] } },
+      { method: "POST", match: /\/courses\?/, status: 202, body: job() },
+      { method: "GET", match: /courses\/jobs\/j1$/, body: job({ status: "failed", message: "ValueError: No selectable text found in this PDF" }) },
+    ]);
+    render(<App />);
+    await openCourses(user);
+    await screen.findByText("No course yet");
+    await user.type(screen.getByLabelText("Course id"), "scan");
+    await user.upload(screen.getByLabelText("PDF file"), pdf());
+    await user.click(screen.getByRole("button", { name: "Upload and index" }));
+    expect(await screen.findByText(/No selectable text found/, undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByText("Indexing failed")).toBeInTheDocument();
+  });
+});

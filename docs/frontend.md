@@ -17,7 +17,7 @@ browser ── /api/* ──> Vite dev/preview proxy ──> FastAPI (src/edumin
 | `frontend/src/lib/storage.ts` | localStorage: settings and the conversation ids created in this browser |
 | `frontend/src/state/AppState.tsx` | Conversation state, sending, retry, history loading |
 | `frontend/src/components/Markdown.tsx` | Markdown + KaTeX renderer (invalid LaTeX is displayed, never thrown) |
-| `frontend/src/pages/*` | Tutor, Quiz, Dashboard, History, DevPanel |
+| `frontend/src/pages/*` | Tutor, Courses, Quiz, Dashboard, History, DevPanel |
 | `tests/e2e_stub_backend.py` | Real FastAPI app with a scripted retriever and LLM, for integration tests only |
 
 ## Backend endpoints used
@@ -30,11 +30,14 @@ browser ── /api/* ──> Vite dev/preview proxy ──> FastAPI (src/edumin
 | `DELETE /conversations/{id}` | delete a conversation |
 | `POST /quizzes/generate`, `GET /quizzes/{id}`, `POST /quizzes/{id}/submit`, `GET /quizzes/{id}/results`, `GET /quizzes` | the whole quiz flow; grading is done by the backend |
 | `GET /students/{id}/profile`, `GET /students/{id}/recommendations` | Learning dashboard |
+| `GET /courses` | list indexed courses (id, passages, files, pages) |
+| `POST /courses?course_id=&filename=&chunking_profile=&append=` | add a course: the PDF is the raw request body (`Content-Type: application/pdf`); answers 202 with a job, indexing runs in the background. 400 bad id/not a PDF, 409 course exists (needs `append=true`), 413 over `EDUMIND_MAX_UPLOAD_MB` (default 100) |
+| `GET /courses/jobs/{id}` | indexing progress: `queued`/`running`/`done`/`failed`, message, pages, passages added |
 | `GET /openapi.json` | reachability check in the Developer panel (the backend has no health endpoint) |
 
 ## What the API does not provide (so the UI does not pretend to)
 
-- **No list of conversations or courses.** The History tab lists conversations created from this browser (their ids are
+- **No list of conversations.** The History tab lists conversations created from this browser (their ids are
   kept in localStorage); messages themselves always come from the backend. Course ids are free text with a recent list.
 - **History has no sources.** `/history` returns only `role` and `content`, so reopened conversations show text without
   retrieved passages. Sources are shown for answers received in the current session.

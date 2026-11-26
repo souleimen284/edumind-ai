@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AppStateProvider } from "./state/AppState";
+import { CoursesPage } from "./pages/Courses";
 import { DashboardPage } from "./pages/Dashboard";
 import { DevPanel } from "./pages/DevPanel";
 import { HistoryPage } from "./pages/History";
@@ -8,6 +9,7 @@ import { TutorPage } from "./pages/Tutor";
 
 const TABS = [
   { id: "tutor", label: "AI Tutor" },
+  { id: "courses", label: "Courses" },
   { id: "quiz", label: "Quiz Center" },
   { id: "dashboard", label: "Learning" },
   { id: "history", label: "History" },
@@ -54,6 +56,7 @@ function Shell() {
       </nav>
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
         {tab === "tutor" && <TutorPage />}
+        {tab === "courses" && <CoursesPage onUse={() => go("tutor")} />}
         {tab === "quiz" && <QuizPage openId={quizToOpen} onOpened={() => setQuizToOpen(null)} />}
         {tab === "dashboard" && <DashboardPage onStartQuiz={(id) => { setQuizToOpen(id); go("quiz"); }} />}
         {tab === "history" && <HistoryPage onOpen={() => go("tutor")} />}

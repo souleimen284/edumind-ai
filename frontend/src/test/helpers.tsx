@@ -15,7 +15,10 @@ export function mockFetch(routes: Route[]) {
   const spy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = (init?.method ?? "GET").toUpperCase();
-    calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    let body: unknown;
+    if (typeof init?.body === "string") body = JSON.parse(init.body);
+    else if (init?.body) body = "(binary)";
+    calls.push({ method, url, body });
     const route = routes.find((r) => r.method === method && r.match.test(url));
     if (!route) return new Response(JSON.stringify({ detail: `no mock for ${method} ${url}` }), { status: 599 });
     const result = route.handler ? await route.handler(url, init) : { status: route.status, body: route.body };

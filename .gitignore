@@ -43,3 +43,5 @@ data/*.tmp
 # Embedding / model downloads
 *.safetensors
 *.onnx
+# Courses uploaded through the web app
+data/uploads/

@@ -41,6 +41,8 @@ function describeDetail(body: unknown): string | null {
 
 interface RequestOptions {
   body?: unknown;
+  /** Raw payload (a File) sent as-is, e.g. a PDF upload. */
+  rawBody?: Blob;
   query?: Record<string, string | number | undefined | null>;
   timeoutMs?: number;
 }
@@ -63,13 +65,15 @@ export async function request<T>(method: string, path: string, options: RequestO
   const record = (status: number | null, response: unknown, error?: string) =>
     callLog.add({
       method, path: `${path}${queryString ? `?${queryString}` : ""}`, status,
-      ms: Math.round(performance.now() - started), request: options.body, response, error,
+      ms: Math.round(performance.now() - started), request: options.rawBody ? "(file upload)" : options.body, response, error,
     });
   try {
     const response = await fetch(url, {
       method,
-      headers: options.body !== undefined ? { "Content-Type": "application/json; charset=utf-8" } : undefined,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      headers: options.rawBody
+        ? { "Content-Type": "application/pdf" }
+        : options.body !== undefined ? { "Content-Type": "application/json; charset=utf-8" } : undefined,
+      body: options.rawBody ?? (options.body !== undefined ? JSON.stringify(options.body) : undefined),
       signal: controller.signal,
     });
     const text = await response.text();
@@ -103,7 +107,21 @@ export async function request<T>(method: string, path: string, options: RequestO
   }
 }
 
+export interface CourseInfo { course_id: string; chunks: number; files: string[]; pages: number }
+export interface IngestJob {
+  id: string; course_id: string; filename: string; profile: string;
+  status: "queued" | "running" | "done" | "failed"; message: string;
+  pages: number; text_pages: number; chunks_added: number;
+}
+
 export const api = {
+  listCourses: () => request<{ courses: CourseInfo[] }>("GET", "/courses"),
+  uploadCourse: (file: File, courseId: string, profile: "default" | "math", append: boolean) =>
+    request<IngestJob>("POST", "/courses", {
+      rawBody: file, timeoutMs: 300_000,
+      query: { course_id: courseId, filename: file.name, chunking_profile: profile, append: append ? "true" : undefined },
+    }),
+  courseJob: (jobId: string) => request<IngestJob>("GET", `/courses/jobs/${encodeURIComponent(jobId)}`),
   createConversation: (courseId: string) =>
     request<{ conversation_id: string; course_id: string }>("POST", "/conversations", {
       body: { course_id: courseId },

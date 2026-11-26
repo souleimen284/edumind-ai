@@ -60,6 +60,8 @@ class Settings:
     chroma_persist_directory: Path = Path("data/chroma_db")
     default_top_k: int = 5
     rrf_constant: int = 60
+    upload_directory: Path = Path("data/uploads")
+    max_upload_mb: int = 100
     llm_provider: str = "groq"
     llm_model: str = "openai/gpt-oss-120b"
     reranker_enabled: bool = False
@@ -92,6 +94,8 @@ class Settings:
             ),
             default_top_k=int(os.getenv("EDUMIND_TOP_K", cls.default_top_k)),
             rrf_constant=int(os.getenv("EDUMIND_RRF_CONSTANT", cls.rrf_constant)),
+            upload_directory=Path(os.getenv("EDUMIND_UPLOAD_DIR", str(cls.upload_directory))),
+            max_upload_mb=int(os.getenv("EDUMIND_MAX_UPLOAD_MB", cls.max_upload_mb)),
             llm_provider=llm_provider,
             llm_model=_env("EDUMIND_LLM_MODEL", "LLM_MODEL", default=DEFAULT_MODELS.get(llm_provider, cls.llm_model)),
             reranker_enabled=os.getenv("EDUMIND_RERANKER_ENABLED", "false").lower() == "true",
@@ -138,6 +142,7 @@ class Settings:
             chroma_persist_directory=anchored(settings.chroma_persist_directory),
             sample_data_directory=anchored(settings.sample_data_directory),
             quiz_database_path=anchored(settings.quiz_database_path),
+            upload_directory=anchored(settings.upload_directory),
             math_cache_directory=anchored(settings.math_cache_directory),
             math_output_directory=anchored(settings.math_output_directory),
         )

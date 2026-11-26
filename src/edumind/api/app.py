@@ -9,6 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from edumind.config import Settings
 from edumind.graph.tutor_graph import TutorGraph
 from edumind.rag.providers import create_llm_provider
+
+from .courses import create_courses_router
 from edumind.retrieval.bm25_retriever import BM25Retriever
 from edumind.retrieval.dense_retriever import DenseRetriever
 from edumind.retrieval.hybrid_retriever import HybridRetriever
@@ -27,11 +29,13 @@ from edumind.learning.services import QuizService
 def create_app(
     settings: Settings | None = None,
     tutor: TutorGraph | None = None,
+    knowledge_base: ChromaKnowledgeBase | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_environment()
     if tutor is None:
         embeddings = SentenceTransformerEmbeddings(settings.embedding_model)
         store = ChromaKnowledgeBase(settings.chroma_persist_directory, embeddings)
+        knowledge_base = store
         retriever = HybridRetriever(
             DenseRetriever(store),
             BM25Retriever(store, **bm25_options(settings)),
@@ -52,6 +56,8 @@ def create_app(
             CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"]
         )
     app.include_router(create_router(ConversationService(tutor)))
+    if knowledge_base is not None:
+        app.include_router(create_courses_router(knowledge_base, settings))
 
     @app.get("/system/llm", tags=["system"])
     def active_llm() -> dict:

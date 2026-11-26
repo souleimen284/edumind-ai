@@ -66,6 +66,30 @@ class ChromaKnowledgeBase:
         collection.add(ids=ids, documents=texts, embeddings=vectors, metadatas=metadatas)
         return len(documents)
 
+    def has_course(self, course_id: str) -> bool:
+        """True when the course already holds indexed chunks (read-only; never creates a collection)."""
+        try:
+            return self._client.get_collection(self._collection_name(course_id)).count() > 0
+        except Exception:  # collection missing
+            return False
+
+    def list_courses(self) -> list[dict[str, Any]]:
+        """Read-only overview of indexed courses: id, chunk count, source files and page count."""
+        courses = []
+        for entry in self._client.list_collections():
+            collection = self._client.get_collection(getattr(entry, "name", entry))
+            count = collection.count()
+            if count == 0:
+                continue
+            metadatas = collection.get(include=["metadatas"]).get("metadatas") or []
+            course_id = next((m.get("course_id") for m in metadatas if m and m.get("course_id")), None)
+            if not course_id:
+                continue
+            files = sorted({m["source_filename"] for m in metadatas if m and m.get("source_filename")})
+            pages = {(m.get("source_filename"), m.get("page_number")) for m in metadatas if m and m.get("page_number")}
+            courses.append({"course_id": course_id, "chunks": count, "files": files, "pages": len(pages)})
+        return sorted(courses, key=lambda course: course["course_id"].lower())
+
     def delete_course(self, course_id: str) -> None:
         try:
             self._client.delete_collection(self._collection_name(course_id))
