@@ -73,6 +73,8 @@ def test_failure_says_why_and_logs_it_without_the_prompt(tmp_path, caplog):
         graph.close()
     assert "could not produce a reliable answer" in state["answer"]
     assert "JSONDecodeError" in state["answer"]
-    assert state["insufficient_context"] is True
+    # an unusable model reply is its own category, not "the course lacks material"
+    assert state["insufficient_context"] is False
+    assert state["guardrail"]["status"] == "failed" and state["guardrail"]["category"] == "invalid_output"
     logged = " ".join(r.getMessage() for r in caplog.records)
     assert "This is prose" in logged and "question secrète" not in logged

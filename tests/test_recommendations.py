@@ -22,10 +22,13 @@ class RecordingRetriever:
         self.queries.append((query, course_id, top_k))
         if self.fail:
             raise RuntimeError("index unavailable")
-        return [RetrievalResult(
-            "The chain rule differentiates composite functions. " * 10,
-            {"source_filename": "math.pdf", "page_number": 42}, 1.0,
-        )]
+        return [
+            RetrievalResult("The chain rule differentiates composite functions. " * 10,
+                            {"source_filename": "math.pdf", "page_number": 42}, 1.0),
+            # the page the scripted quizzes cite (generated quizzes must cite a retrieved page)
+            RetrievalResult("A derivative is the slope of a tangent.",
+                            {"source_filename": "math.pdf", "page_number": 10}, 0.9),
+        ]
 
 
 @pytest.fixture

@@ -242,3 +242,4 @@ python -m pytest -q
 python scripts/audit_m6_artifacts.py
 .\scripts\run_dev_diagnostics.bat
 ```
+- Guardrails layer: see [docs/guardrails.md](docs/guardrails.md).

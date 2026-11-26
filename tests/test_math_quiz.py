@@ -165,7 +165,7 @@ def test_rounding_difference_is_flagged_to_the_grader(tmp_path):
 
 def test_mcq_equivalent_option_text_is_correct(tmp_path):
     q = question("Dérivée de $x^2+x$ ?", "mcq", options=["2x+1", "2x", "x+1"], correct_option="2x+1",
-                 source_page=140)
+                 expected_answer="2x+1", source_page=140)
     llm = MathLLM([[q]], solver=[{"index": 1, "answer": "2x+1"}])
     svc = service(tmp_path, llm)
     quiz = svc.generate(request(types=("mcq",)))
@@ -174,7 +174,7 @@ def test_mcq_equivalent_option_text_is_correct(tmp_path):
 
 def test_mcq_wrong_option_still_wrong(tmp_path):
     q = question("Dérivée de $x^2+x$ ?", "mcq", options=["2x+1", "2x", "x+1"], correct_option="2x+1",
-                 source_page=140)
+                 expected_answer="2x+1", source_page=140)
     llm = MathLLM([[q]], solver=[{"index": 1, "answer": "2x+1"}])
     svc = service(tmp_path, llm)
     quiz = svc.generate(request(types=("mcq",)))

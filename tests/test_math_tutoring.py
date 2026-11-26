@@ -146,5 +146,6 @@ def test_graph_math_invalid_json_falls_back_without_notes(tmp_path):
         state = graph.invoke("question", "math", "t2")
     finally:
         graph.close()
-    assert state["insufficient_context"] is True
+    assert state["insufficient_context"] is False
+    assert state["guardrail"]["category"] == "invalid_output"
     assert "could not produce a reliable answer" in state["answer"]
