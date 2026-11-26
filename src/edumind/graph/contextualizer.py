@@ -40,6 +40,21 @@ QUESTION_WORDS = {
 }
 
 
+# Messages about the student or the conversation itself (their name, what was said before) are not course
+# questions: they go to the conversational reply, which sees the history, never to retrieval.
+PERSONAL_PATTERNS = re.compile(
+    r"\b(my name|mon nom|mon pr[ée]nom|je m'appelle|je m’appelle|comment je m'appelle|comment je m’appelle|"
+    r"who am i|qui suis[- ]je|what did i (say|tell|ask)|qu'est[- ]ce que j'ai (dit|demand[ée])|"
+    r"qu’est[- ]ce que j’ai (dit|demand[ée])|do you remember|te souviens|tu te rappelles|"
+    r"my (first|last|previous) (question|message)|ma (premi[eè]re|derni[eè]re|pr[ée]c[ée]dente) question)\b",
+    re.IGNORECASE,
+)
+
+
+def is_personal_message(text: str) -> bool:
+    return bool(PERSONAL_PATTERNS.search(text))
+
+
 def _words(text: str) -> list[str]:
     return re.findall(r"\w+", text.lower(), flags=re.UNICODE)
 
@@ -75,6 +90,8 @@ class ConversationContextualizer:
 
     def classify(self, messages: list[object], question: str) -> Intent:
         if is_plain_greeting(question):
+            return "GENERAL"
+        if is_personal_message(question):
             return "GENERAL"
         if is_obvious_course_question(question):
             return "QUESTION"  # no model call: clear, self-contained course question

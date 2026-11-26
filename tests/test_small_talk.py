@@ -152,3 +152,41 @@ def test_a_model_failure_on_a_course_question_is_a_502_not_insufficient_context(
         tutor.close()
     assert response.status_code == 502
     assert "HTTP 429" in response.json()["detail"]
+
+
+def test_personal_messages_are_general_not_course_questions():
+    from edumind.graph.contextualizer import is_personal_message
+
+    llm = CountingLLM()
+    contextualizer = ConversationContextualizer(llm)
+    for text in ["what is my name", "Quel est mon nom ?", "Comment je m'appelle ?", "what did I say before?",
+                 "qui suis-je", "my name is Souleimen"]:
+        assert is_personal_message(text), text
+        assert contextualizer.classify([object(), object()], text) == "GENERAL"
+    assert llm.calls == 0
+    assert not is_personal_message("Qu'est-ce que la dérivée seconde ?")
+
+
+def test_conversational_reply_sees_the_conversation_history(tmp_path):
+    from edumind.graph.tutor_graph import TutorGraph
+    from tests.test_math_quiz import MathRetriever
+
+    seen = []
+
+    class HistoryLLM:
+        def generate(self, prompt):
+            seen.append(prompt)
+            if "Classify the latest" in prompt:
+                return json.dumps({"intent": "GENERAL"})
+            name = "Souleimen" if "my name is Souleimen" in prompt else "inconnu"
+            return json.dumps({"answer": f"Ton nom est {name}."})
+
+    tutor = TutorGraph(MathRetriever(), HistoryLLM(), tmp_path / "c.sqlite")
+    try:
+        tutor.invoke("my name is Souleimen", "math", "conv1", None)
+        state = tutor.invoke("what is my name", "math", "conv1", None)
+    finally:
+        tutor.close()
+    assert state["answer"] == "Ton nom est Souleimen."
+    assert state["sources"] == [] and state["insufficient_context"] is False
+    assert "my name is Souleimen" in seen[-1] and "what is my name" in seen[-1]

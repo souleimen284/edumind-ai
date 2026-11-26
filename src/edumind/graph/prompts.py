@@ -10,10 +10,22 @@ def _history(messages: list[object], limit: int = 8) -> str:
     )
 
 
+def general_prompt(messages: list[object]) -> str:
+    """Small-talk reply that can use what the student said earlier in this conversation."""
+    return f"""Reply briefly and naturally to the latest student message. You are EduMind, a friendly tutor for a school course.
+Use the conversation so far when it helps (for example the student's name or an earlier question). Do not invent
+personal details that are not in the conversation. Do not answer general-knowledge questions here.
+Conversation so far (oldest first, the last line is the latest message):
+{_history(messages, 16)}
+Return only JSON: {{"answer": "string"}}
+"""
+
+
 def intent_prompt(messages: list[object]) -> str:
     return f"""Classify the latest student message using recent conversation history.
 Return only JSON: {{"intent": "QUESTION|FOLLOW_UP|SUMMARIZE|COMPARE|CLARIFY|GENERAL|GENERATE_QUIZ|GET_PROGRESS|GET_RECOMMENDATIONS|EXPLAIN_WRONG_ANSWER"}}
 Use FOLLOW_UP when the latest message depends on an earlier topic.
+Use GENERAL for greetings, small talk and questions about the student or the conversation itself (their name, what was said earlier).
 History:
 {_history(messages)}
 """

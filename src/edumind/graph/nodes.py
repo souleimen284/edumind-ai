@@ -17,7 +17,7 @@ from edumind.retrieval.hybrid_retriever import HybridRetriever
 from edumind.retrieval.models import RetrievalResult
 
 from .contextualizer import ConversationContextualizer
-from .prompts import tutor_prompt
+from .prompts import general_prompt, tutor_prompt
 from .state import TutorState
 
 
@@ -164,10 +164,7 @@ class TutorNodes:
         return self.answer(state)
 
     def general(self, state: TutorState) -> TutorState:
-        answer = plain_reply(self.llm.generate(
-            f"Reply briefly and naturally to this student message: {state['current_question']}\n"
-            'Return only JSON: {"answer": "string"}'
-        ))
+        answer = plain_reply(self.llm.generate(general_prompt(state["messages"])))
         return {"answer": answer, "sources": [], "insufficient_context": False, "messages": [AIMessage(content=answer)]}
 
     def learning_request(self, state: TutorState) -> TutorState:
