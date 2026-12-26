@@ -55,6 +55,24 @@ def is_personal_message(text: str) -> bool:
     return bool(PERSONAL_PATTERNS.search(text))
 
 
+# "Who are you?" is about the tutor, not the course. Searching the book for it gives the model irrelevant
+# passages and no identity, and it then introduced itself as another product.
+IDENTITY_PATTERNS = re.compile(
+    r"^\W*(?:(?:hi|hey|hello|bonjour|salut|so|and|et|but|mais)\W+)?"
+    r"(?:who (?:are|r) (?:you|u)|what(?: are|'s| is|’s) (?:you|u|your name)|what model are (?:you|u)|"
+    r"are (?:you|u) (?:chat ?gpt|gemini|an? (?:ai|bot|robot|human))|"
+    r"(?:qui|tu) es[- ](?:tu|qui)|t'es qui|t’es qui|qui [êe]tes[- ]vous|vous [êe]tes qui|"
+    r"(?:es[- ]tu|tu es|[êe]tes[- ]vous) (?:chat ?gpt|gemini|une? (?:ia|robot|humain))|"
+    r"comment (?:tu t'appelles|tu t’appelles|t'appelles[- ]tu|t’appelles[- ]tu|vous appelez[- ]vous))"
+    r"(?: (?:really|exactly|vraiment|exactement|now|please|stp|svp))?\W*$",
+    re.IGNORECASE,
+)
+
+
+def is_identity_question(text: str) -> bool:
+    return bool(IDENTITY_PATTERNS.match(text))
+
+
 def _words(text: str) -> list[str]:
     return re.findall(r"\w+", text.lower(), flags=re.UNICODE)
 
@@ -91,7 +109,7 @@ class ConversationContextualizer:
     def classify(self, messages: list[object], question: str) -> Intent:
         if is_plain_greeting(question):
             return "GENERAL"
-        if is_personal_message(question):
+        if is_personal_message(question) or is_identity_question(question):
             return "GENERAL"
         if is_obvious_course_question(question):
             return "QUESTION"  # no model call: clear, self-contained course question

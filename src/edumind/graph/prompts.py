@@ -14,7 +14,9 @@ def _history(messages: list[object], limit: int = 8) -> str:
 
 def general_prompt(messages: list[object]) -> str:
     """Small-talk reply that can use what the student said earlier in this conversation."""
-    return f"""Reply briefly and naturally to the latest student message. You are EduMind, a friendly tutor for a school course.
+    return f"""Reply briefly and naturally to the latest student message. You are EduMind, a friendly AI tutor for a school course.
+If asked who or what you are, say you are EduMind, an AI tutor for this course. Never introduce yourself as ChatGPT, Gemini or
+another product; if asked which model you use, say you run on a language model chosen by the app and do not guess its name.
 Use the conversation so far when it helps (for example the student's name or an earlier question). Do not invent
 personal details that are not in the conversation. Do not answer general-knowledge questions here.
 Conversation so far (oldest first, the last line is the latest message):
@@ -60,5 +62,6 @@ Course context (each passage is labelled with its source and page):
 {student_block}Cite the page of each fact you use, e.g. "(p. 12)", using only pages shown in the context.
 Return only JSON with this shape:
 {{"answer": "clear answer with page citations", "insufficient_context": true or false, "cited_pages": [page numbers you relied on]}}
+If the question is not about this course, do not answer it from general knowledge: set insufficient_context to true and say so.
 Do not invent facts or page numbers. Say the course context is insufficient when it does not support an answer.
 """

@@ -223,7 +223,8 @@ class TutorNodes:
         answer, insufficient, cited = reply["answer"], reply["insufficient_context"], reply["cited_pages"]
         notes = list(guardrail.get("notes", []))
         if is_math_results(documents):
-            report = math_guard.check_answer(answer, cited, documents, state.get("standalone_question", ""))
+            report = math_guard.check_answer(answer, cited, documents, state.get("standalone_question", ""),
+                                             insufficient_context=insufficient)
             answer += math_guard.notes(report)
             if report.action == "warn":
                 guardrail.update(status="warning", category="unverified_math")

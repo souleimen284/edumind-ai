@@ -38,9 +38,10 @@ def malformed_formulas(answer: str) -> list[str]:
     return bad
 
 
-def check_answer(answer: str, cited_pages: list[int], results: list[RetrievalResult], question: str = "") -> MathReport:
+def check_answer(answer: str, cited_pages: list[int], results: list[RetrievalResult], question: str = "",
+                 insufficient_context: bool = False) -> MathReport:
     with monitor.timed() as timer:
-        checks = check_math_answer(answer, cited_pages, results, question)
+        checks = check_math_answer(answer, cited_pages, results, question, insufficient_context)
         malformed = malformed_formulas(answer)
         report = MathReport(checks=checks, malformed_formulas=malformed)
         if not checks.clean or malformed:

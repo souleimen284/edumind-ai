@@ -92,6 +92,7 @@ Course context (each passage is labelled with its page and its type):
 - Explain step by step: state the formula, name every variable and its domain, state the assumptions (for example "f continuous on [a,b]"), then apply it.
 - A passage typed "Activité" or "Exercice" is not a stated result; do not present it as a theorem.
 - A passage with a WARNING has unreliable formulas: do not rely on its formulas, and tell the student to check the page.
+- If the question is not about this course, do not answer it from general knowledge: set insufficient_context to true and say so.
 - If the context does not contain the needed formula or statement, set insufficient_context to true and say exactly what is missing instead of guessing.
 Return only JSON with this shape:
 {{"answer": "clear step-by-step answer with page citations", "insufficient_context": true or false, "cited_pages": [page numbers you relied on]}}
@@ -129,7 +130,8 @@ def extract_formulas(answer: str) -> list[str]:
 
 
 def check_math_answer(
-    answer: str, cited_pages: list[int], results: list[RetrievalResult], question: str = ""
+    answer: str, cited_pages: list[int], results: list[RetrievalResult], question: str = "",
+    insufficient_context: bool = False,
 ) -> MathChecks:
     retrieved = {result.page_number for result in results}
     checks = MathChecks()
@@ -144,7 +146,8 @@ def check_math_answer(
     checks.formulas_not_in_context = [
         formula for formula in extract_formulas(answer) if _squash(formula) not in haystack
     ]
-    relied = set(cited_pages) or retrieved
+    # A reply that only says "the course does not cover this" relies on no page, so it gets no page warning.
+    relied = set(cited_pages) or (set() if insufficient_context else retrieved)
     checks.unreliable_pages = sorted({
         result.page_number for result in results
         if result.page_number in relied and evidence_warning(result)
