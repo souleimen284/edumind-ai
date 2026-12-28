@@ -37,7 +37,17 @@ QUESTION_WORDS = {
     "what", "how", "why", "when", "which", "who", "explain", "define", "calculate", "compute", "solve", "find",
     "qu", "quel", "quelle", "quels", "quelles", "comment", "pourquoi", "quand", "qui", "expliquer", "explique",
     "définir", "définis", "calcule", "calculer", "résous", "resous", "donne", "démontre", "montre", "trouve",
+    "résoudre", "resoudre", "déterminer", "determiner", "détermine", "determine", "démontrer", "demontrer", "montrer",
+    "trouver", "définir", "étudier", "etudier", "étudie", "etudie", "tracer", "vérifier", "verifier", "écrire", "ecrire",
+    "développer", "developper", "factoriser", "dériver", "deriver", "intégrer", "integrer", "prove", "show", "evaluate",
 }
+
+# An equation, inequality, power or LaTeX formula: "z² - 2z + 5 = 0", "$f(x)=x^3$", "3x + 1 < 7". A real model once
+# took such an exercise for small talk and solved it directly, without the course and without hints.
+MATH_EXPRESSION = re.compile(
+    r"\$[^$]+\$|\\(?:frac|sqrt|int|lim|sum)(?![a-zA-Z])|[a-zA-Z]\s*(?:\^\s*\w|[²³])|\b[a-zA-Z]\s*\([a-zA-Z0-9]+\)\s*="
+    r"|[\w)²³]\s*[=<>≤≥]\s*[-+]?[\w(]"
+)
 
 
 # Messages about the student or the conversation itself (their name, what was said before) are not course
@@ -83,6 +93,11 @@ def looks_standalone(question: str) -> bool:
     return len(words) >= 4 and not any(word in REFERENCE_WORDS for word in words)
 
 
+def is_exercise(question: str) -> bool:
+    lowered = question.lower()
+    return bool(MATH_EXPRESSION.search(question)) and not any(stem in lowered for stem in ("quiz", "qcm"))
+
+
 def is_obvious_course_question(question: str) -> bool:
     lowered = question.lower()
     if not looks_standalone(question) or any(stem in lowered for stem in OTHER_INTENT_STEMS):
@@ -111,7 +126,7 @@ class ConversationContextualizer:
             return "GENERAL"
         if is_personal_message(question) or is_identity_question(question):
             return "GENERAL"
-        if is_obvious_course_question(question):
+        if is_exercise(question) or is_obvious_course_question(question):
             return "QUESTION"  # no model call: clear, self-contained course question
         try:
             intent = str(_parse_json(self.llm.generate(intent_prompt(messages))).get("intent", "")).upper()

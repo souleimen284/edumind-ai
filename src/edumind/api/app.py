@@ -13,6 +13,7 @@ from edumind.rag.providers import create_llm_provider
 from edumind.guardrails import monitor
 
 from .courses import create_courses_router
+from .pages import create_pages_router
 from edumind.retrieval.bm25_retriever import BM25Retriever
 from edumind.retrieval.dense_retriever import DenseRetriever
 from edumind.retrieval.hybrid_retriever import HybridRetriever
@@ -55,11 +56,13 @@ def create_app(
     origins = [origin.strip() for origin in os.getenv("EDUMIND_CORS_ORIGINS", "").split(",") if origin.strip()]
     if origins:
         app.add_middleware(
-            CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"]
+            CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"],
+            expose_headers=["X-Page-Count"],
         )
     app.include_router(create_router(ConversationService(tutor)))
     if knowledge_base is not None:
         app.include_router(create_courses_router(knowledge_base, settings))
+        app.include_router(create_pages_router(knowledge_base, settings))
 
     @app.get("/system/guardrails", tags=["system"])
     def guardrail_stats() -> dict:

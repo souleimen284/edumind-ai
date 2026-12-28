@@ -39,9 +39,11 @@ def malformed_formulas(answer: str) -> list[str]:
 
 
 def check_answer(answer: str, cited_pages: list[int], results: list[RetrievalResult], question: str = "",
-                 insufficient_context: bool = False) -> MathReport:
+                 insufficient_context: bool = False, is_hint: bool = False) -> MathReport:
     with monitor.timed() as timer:
         checks = check_math_answer(answer, cited_pages, results, question, insufficient_context)
+        if is_hint:  # a hint naturally names expressions of the exercise that the book does not contain
+            checks.formulas_not_in_context = []
         malformed = malformed_formulas(answer)
         report = MathReport(checks=checks, malformed_formulas=malformed)
         if not checks.clean or malformed:

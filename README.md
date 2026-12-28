@@ -23,8 +23,8 @@ npm run dev                                # http://localhost:5173
 ```
 
 Open http://localhost:5173. The browser calls `/api/...`; Vite forwards it to the backend, so no CORS setup is needed.
-Screens: **AI Tutor** (chat, KaTeX math, retrieved sources, course selector), **Courses** (upload a PDF to create or extend a course; uploads are saved under `data/uploads/`, indexed in the background, no restart needed), **Quiz Center** (generate, answer,
-backend grading and feedback), **Learning** (mastery, trends, recommendations), **History** and **Developer**
+Screens: **AI Tutor** (chat, step-by-step hint mode, KaTeX math, sources that open the book at the cited page, course selector), **Courses** (upload a PDF to create or extend a course; uploads are saved under `data/uploads/`, indexed in the background, no restart needed), **Quiz Center** (generate, answer,
+backend grading and feedback), **Mistakes** (notebook of wrong answers to try again), **Learning** (mastery, trends, recommendations), **History** and **Developer**
 (API status, raw payloads, call timings).
 
 | Variable | Where | Purpose |

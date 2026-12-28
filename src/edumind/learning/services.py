@@ -1,6 +1,7 @@
 """Quiz generation, grading, progress, and recommendation services."""
 
 import json
+import logging
 import re
 from datetime import datetime
 from uuid import uuid4
@@ -21,11 +22,15 @@ from .analytics import (
     DIFFICULTY_GUIDE, MasteryPolicy, assess_topic, difficulty_for_level,
     difficulty_for_score, estimate_mastery,
 )
+from .mistakes import MistakeService
 from .models import Quiz, QuizQuestion, Student, StudentAnswer, TopicProgress
 from .profile import ProfileService
 from .recommendations import RecommendationService
-from .schemas import GeneratedQuiz, QuizGenerateRequest, ShortAnswerGrade
+from .schemas import GeneratedQuiz, QuizGenerateRequest, ShortAnswerGrade, describe_quiz_error
 from .topics import normalize_text, normalize_topic, normalize_true_false
+
+
+logger = logging.getLogger("edumind.quiz")
 
 
 def _parse_json(raw: str) -> dict:
@@ -82,6 +87,7 @@ class QuizService:
         self.mastery_policy = mastery_policy or MasteryPolicy()
         self.profiles = ProfileService(session_factory, self.mastery_policy)
         self.recommender = RecommendationService(self.profiles, retriever)
+        self.mistakes = MistakeService(session_factory, self._evaluate)
 
     def _ensure_student(self, session, student_id: str) -> None:
         if session.get(Student, student_id) is None:
@@ -117,7 +123,12 @@ class QuizService:
             f"types={request.question_types}; topic={request.topic or 'course concepts'}.\n"
             "Return {\"title\": string, \"questions\": [question objects]}. Each object must contain "
             "question_text, question_type, topic, difficulty, options, expected_answer, explanation, "
-            "correct_option, source_filename, source_page. Use only the context and cite its page.\n"
+            "correct_option, source_filename, source_page. "
+            'question_type is exactly "mcq", "true_false" or "short_answer". '
+            "For mcq: options is a list of 3 or 4 strings, and correct_option and expected_answer both repeat the full text "
+            "of the right option (never a letter such as B). For true_false: options is [], correct_option is null and "
+            'expected_answer is "true" or "false" in English. For short_answer: options is [] and correct_option is null. '
+            "source_page is a number and source_filename is copied from the context. Use only the context and cite its page.\n"
             + (QUIZ_RULES + "\n" if math_mode else "")
             + f"Context:\n{wrap_untrusted_context(context)}"
         )
@@ -130,10 +141,12 @@ class QuizService:
             except RuntimeError:
                 raise  # the provider failed (quota, key, timeout): report that, not "invalid quiz"
             except Exception as error:
+                reason = describe_quiz_error(error)
+                logger.warning("Generated quiz rejected (attempt %d of %d): %s", attempt + 1, attempts, reason)
                 if attempt + 1 < attempts:
-                    feedback = "\nThe previous reply was not valid quiz JSON for the schema; follow the format exactly."
+                    feedback = f"\nThe previous reply did not follow the format ({reason}). Correct exactly that."
                     continue
-                raise RuntimeError("LLM returned an invalid quiz") from error
+                raise RuntimeError(f"LLM returned an invalid quiz ({reason})") from error
             validation = validate_quiz(
                 quiz_data.questions, results, math_mode=math_mode, llm=self.llm,
                 requested_types=list(request.question_types), requested_count=request.question_count,

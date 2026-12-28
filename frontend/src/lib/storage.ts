@@ -5,6 +5,8 @@ export interface Settings {
   studentId: string;
   courseId: string;
   recentCourses: string[];
+  /** Tutor gives hints step by step instead of a direct answer. */
+  hintMode?: boolean;
 }
 
 export interface StoredConversation {

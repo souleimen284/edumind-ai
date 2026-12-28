@@ -23,6 +23,7 @@ from edumind.retrieval.hybrid_retriever import HybridRetriever
 from edumind.retrieval.models import RetrievalResult
 
 from .contextualizer import ConversationContextualizer
+from .hints import BIGGER_HINT, FULL_SOLUTION, SMALL_HINT, WITHHELD, gives_away_answer, hint_prompt, solution_note
 from .prompts import general_prompt, tutor_prompt
 from .state import TutorState
 
@@ -86,7 +87,9 @@ class TutorNodes:
         stored history so that it can never reach a later prompt as 'conversation history'."""
         decision = self.input_guard.check(state["messages"][-1].content, state.get("thread_id", ""))
         fresh = {"guardrail": {"status": "ok", "category": None, "notes": [], "retries": 0},
-                 "retry_count": 0, "guard_feedback": "", "draft": {}}
+                 "retry_count": 0, "guard_feedback": "", "draft": {}, "hint": None}
+        if state.get("help_level", 0) < BIGGER_HINT:  # a new question ends the previous exercise
+            fresh.update(help_question="", help_hints=[])
         if decision.passed:
             return fresh
         return {
@@ -130,6 +133,8 @@ class TutorNodes:
                 "guardrail": guardrail, "messages": [AIMessage(content=answer)]}
 
     def classify_intent(self, state: TutorState) -> TutorState:
+        if state.get("help_level", 0) >= BIGGER_HINT:  # the message is only "bigger hint": keep the exercise
+            return {"current_question": state["help_question"], "intent": "QUESTION", "adaptation": {}}
         question = self._question(state)
         return {
             "current_question": question,
@@ -138,6 +143,8 @@ class TutorNodes:
         }
 
     def contextualize(self, state: TutorState) -> TutorState:
+        if state.get("help_level", 0) >= BIGGER_HINT:
+            return {"standalone_question": state["help_question"]}
         question = state["current_question"]
         return {"standalone_question": self.contextualizer.rewrite(state["messages"], question)}
 
@@ -165,11 +172,15 @@ class TutorNodes:
         documents = self._documents(state)
         math_mode = is_math_results(documents)
         context = build_math_context(documents) if math_mode else build_context(documents)
-        prompt_builder = math_tutor_prompt if math_mode else tutor_prompt
-        prompt = prompt_builder(
-            state["intent"], state["standalone_question"], context,
-            (state.get("adaptation") or {}).get("instructions"),
-        )
+        instructions = (state.get("adaptation") or {}).get("instructions")
+        level, hints = state.get("help_level", 0), state.get("help_hints") or []
+        if level in (SMALL_HINT, BIGGER_HINT):
+            prompt = hint_prompt(level, state["standalone_question"], context, hints, instructions)
+        else:
+            prompt_builder = math_tutor_prompt if math_mode else tutor_prompt
+            prompt = prompt_builder(state["intent"], state["standalone_question"], context, instructions)
+            if level == FULL_SOLUTION and hints:
+                prompt += solution_note(hints)
         if state.get("guard_feedback"):
             prompt += "\nYour previous reply was rejected by a validator. " + state["guard_feedback"] + "\n"
         return {"draft": {"raw": self.llm.generate(prompt)}}
@@ -194,6 +205,13 @@ class TutorNodes:
         reply = report.reply
         draft["reply"] = reply.model_dump()
         draft["output_reasons"] = report.reasons
+        if state.get("help_level", 0) in (SMALL_HINT, BIGGER_HINT) and gives_away_answer(
+                draft.get("raw", ""), reply.answer, state.get("standalone_question", "")):
+            if can_retry:
+                return {"draft": draft, "retry_count": retries + 1, "guard_retry": True,
+                        "guard_feedback": "The hint contained the final result. Rewrite it without the final result."}
+            draft["withheld"] = True
+            return {"draft": draft, "guard_retry": False}
         retrieved_pages = {doc.page_number for doc in documents}
         citations = validate_citations(reply.answer, reply.cited_pages, retrieved_pages, reply.insufficient_context)
         draft["citation"] = {"invalid": citations.invalid_pages, "missing": citations.missing}
@@ -209,6 +227,14 @@ class TutorNodes:
         guardrail = dict(state.get("guardrail") or {})
         guardrail["retries"] = int(state.get("retry_count", 0))
         reply = draft.get("reply")
+        level = state.get("help_level", 0)
+        # After a failed "bigger hint" the student keeps the help they had, and can ask again.
+        previous_hint = {"level": level - 1} if level >= BIGGER_HINT else None
+        if draft.get("withheld"):
+            answer = WITHHELD[1 if is_french(state.get("current_question", "")) else 0]
+            return {"answer": answer, "sources": self._sources(documents), "insufficient_context": False,
+                    "guardrail": guardrail, "hint": {"level": level}, "help_question": state["standalone_question"],
+                    "messages": [AIMessage(content=answer)]}
         if reply is None:  # validation failed after the allowed retry: honest failure, never a guessed answer
             reason = str(draft.get("reason", "invalid_output"))[:200]
             if draft.get("leak"):
@@ -219,12 +245,17 @@ class TutorNodes:
                                f"; model reply started with: {draft['preview']!r}" if draft.get("preview") else "; no model reply")
             guardrail.update(status="failed", category="invalid_output")
             return {"answer": answer, "sources": self._sources(documents), "insufficient_context": False,
-                    "guardrail": guardrail, "messages": [AIMessage(content=answer)]}
+                    "guardrail": guardrail, "hint": previous_hint, "messages": [AIMessage(content=answer)]}
         answer, insufficient, cited = reply["answer"], reply["insufficient_context"], reply["cited_pages"]
+        help_update: dict[str, Any] = {}
+        if level and not insufficient:
+            help_update = {"hint": {"level": level}, "help_question": state["standalone_question"],
+                           "help_hints": [*(state.get("help_hints") or []), answer] if level < FULL_SOLUTION else []}
         notes = list(guardrail.get("notes", []))
         if is_math_results(documents):
             report = math_guard.check_answer(answer, cited, documents, state.get("standalone_question", ""),
-                                             insufficient_context=insufficient)
+                                             insufficient_context=insufficient,
+                                             is_hint=level in (SMALL_HINT, BIGGER_HINT))
             answer += math_guard.notes(report)
             if report.action == "warn":
                 guardrail.update(status="warning", category="unverified_math")
@@ -248,7 +279,7 @@ class TutorNodes:
         return {
             "answer": answer, "sources": self._sources(documents),
             "insufficient_context": insufficient or not documents,
-            "guardrail": guardrail, "messages": [AIMessage(content=answer)],
+            "guardrail": guardrail, "messages": [AIMessage(content=answer)], **help_update,
         }
 
     @staticmethod

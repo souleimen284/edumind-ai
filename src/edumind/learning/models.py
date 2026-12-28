@@ -69,6 +69,19 @@ class StudentAnswer(Base):
     question: Mapped[QuizQuestion] = relationship(back_populates="answers")
 
 
+class MistakeReview(Base):
+    """A "try again" from the mistake notebook. Kept apart from StudentAnswer so it never changes mastery."""
+
+    __tablename__ = "mistake_reviews"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    quiz_question_id: Mapped[str] = mapped_column(ForeignKey("quiz_questions.id"), index=True)
+    student_id: Mapped[str] = mapped_column(ForeignKey("students.id"), index=True)
+    submitted_answer: Mapped[str] = mapped_column(Text)
+    score: Mapped[float] = mapped_column(Float)
+    is_correct: Mapped[bool] = mapped_column(Boolean)
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class TopicProgress(Base):
     __tablename__ = "topic_progress"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

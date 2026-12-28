@@ -17,6 +17,9 @@ from edumind.retrieval.models import RetrievalResult
 
 from edumind.rag.jsonutil import loads_lenient
 
+from edumind.learning.schemas import option_named
+from edumind.learning.topics import normalize_true_false
+
 from .compare import compare_answers
 
 MIN_EXPLANATION_CHARACTERS = 20
@@ -100,7 +103,10 @@ def _same(q, solved: str) -> bool | None:
     """True/False when the comparison is decisive, None when it cannot be decided."""
     expected = _expected(q)
     if q.question_type == "true_false":
-        return solved.strip().lower() == expected.strip().lower()
+        answer = normalize_true_false(solved)
+        return None if answer is None else answer == normalize_true_false(expected)
+    if q.question_type == "mcq":  # a solver that answers "B" means the second option, not a variable called B
+        solved = option_named(solved, q.options) or solved
     if solved.strip().lower() == expected.strip().lower():
         return True
     verdict = compare_answers(expected, solved)

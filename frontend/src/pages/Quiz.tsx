@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Markdown } from "../components/Markdown";
+import { PageLink } from "../components/PageViewer";
 import { Badge, Button, Card, Empty, ErrorBanner, Spinner, field } from "../components/ui";
 import { api } from "../lib/api";
 import type { Difficulty, GenerateQuizRequest, Quiz, QuizListItem, QuizQuestion, QuizResult, QuestionType } from "../lib/types";
@@ -8,9 +9,9 @@ import { useApp } from "../state/AppState";
 const TYPE_LABELS: Record<QuestionType, string> = { mcq: "Multiple choice", true_false: "True / False", short_answer: "Short answer" };
 
 function QuestionCard({
-  index, question, answer, onAnswer, evaluation, disabled,
+  index, question, courseId, answer, onAnswer, evaluation, disabled,
 }: {
-  index: number; question: QuizQuestion; answer: string; onAnswer: (value: string) => void;
+  index: number; question: QuizQuestion; courseId: string; answer: string; onAnswer: (value: string) => void;
   evaluation?: QuizResult["evaluations"][number]; disabled: boolean;
 }) {
   const choices = question.question_type === "true_false" ? ["true", "false"] : question.options;
@@ -20,7 +21,11 @@ function QuestionCard({
         <Badge tone="indigo">Question {index + 1}</Badge>
         <Badge>{TYPE_LABELS[question.question_type]}</Badge>
         <Badge>{question.difficulty}</Badge>
-        <span className="text-xs text-slate-400">Course page {question.source_page}</span>
+        {evaluation ? (
+          <PageLink courseId={courseId} filename={question.source_filename} page={question.source_page}>{`Open page ${question.source_page} in the book`}</PageLink>
+        ) : (
+          <span className="text-xs text-slate-400">Course page {question.source_page}</span>
+        )}
         {evaluation && (
           <Badge tone={evaluation.is_correct ? "green" : "red"}>
             {evaluation.is_correct ? "Correct" : "Incorrect"} · {evaluation.score}/{evaluation.max_score}
@@ -249,7 +254,7 @@ export function QuizPage({ openId, onOpened }: { openId?: string | null; onOpene
             </Card>
             {quiz.questions.map((question, index) => (
               <QuestionCard
-                key={question.id} index={index} question={question} answer={answers[question.id] ?? ""}
+                key={question.id} index={index} question={question} courseId={quiz.course_id} answer={answers[question.id] ?? ""}
                 onAnswer={(value) => setAnswers((current) => ({ ...current, [question.id]: value }))}
                 evaluation={evaluations.get(question.id)} disabled={completed || busy !== null}
               />

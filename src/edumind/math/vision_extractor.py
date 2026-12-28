@@ -17,6 +17,7 @@ from typing import Iterable, Iterator, Protocol
 import pymupdf as fitz
 
 from edumind.ingestion.text_cleaner import clean_text
+from edumind.rag.jsonutil import loads_lenient
 
 from .latex_validator import strip_math_delimiters, validate_latex
 from .models import (
@@ -107,12 +108,35 @@ def render_page_png(page, dpi: int = DEFAULT_DPI) -> bytes:
     return page.get_pixmap(dpi=dpi).tobytes("png")
 
 
+def _strings(value) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (list, dict)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _strings(item)
+
+
+def _load_json(text: str):
+    r"""Strict JSON first, then the LaTeX repair when the reply needs it.
+
+    Gemini often writes LaTeX with single backslashes. \sqrt is then invalid JSON, and \frac or \theta silently turn
+    into a form feed or a tab. The repair is not used on correct replies, because it can misread a line break
+    followed by a word ("\nu une suite") as a Greek letter.
+    """
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return loads_lenient(text)
+    corrupted = any(re.search("[\b\f\r\t]", value) for value in _strings(data))
+    return loads_lenient(text) if corrupted else data
+
+
 def parse_vision_json(raw: str) -> dict:
     text = raw.strip()
     fence = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.DOTALL)
     if fence:
         text = fence.group(1)
-    data = json.loads(text)
+    data = _load_json(text)
     if not isinstance(data, dict) or not isinstance(data.get("text"), str):
         raise ValueError("response is missing the 'text' string")
     formulas = data.get("formulas", [])

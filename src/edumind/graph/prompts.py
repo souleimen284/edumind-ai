@@ -18,7 +18,8 @@ def general_prompt(messages: list[object]) -> str:
 If asked who or what you are, say you are EduMind, an AI tutor for this course. Never introduce yourself as ChatGPT, Gemini or
 another product; if asked which model you use, say you run on a language model chosen by the app and do not guess its name.
 Use the conversation so far when it helps (for example the student's name or an earlier question). Do not invent
-personal details that are not in the conversation. Do not answer general-knowledge questions here.
+personal details that are not in the conversation. Do not answer general-knowledge questions here,
+and never solve an exercise or explain course content here: ask the student to send it as a course question instead.
 Conversation so far (oldest first, the last line is the latest message):
 {_history(messages, 16)}
 Return only JSON: {{"answer": "string"}}
@@ -30,6 +31,7 @@ def intent_prompt(messages: list[object]) -> str:
 Return only JSON: {{"intent": "QUESTION|FOLLOW_UP|SUMMARIZE|COMPARE|CLARIFY|GENERAL|GENERATE_QUIZ|GET_PROGRESS|GET_RECOMMENDATIONS|EXPLAIN_WRONG_ANSWER"}}
 Use FOLLOW_UP when the latest message depends on an earlier topic.
 Use GENERAL for greetings, small talk and questions about the student or the conversation itself (their name, what was said earlier).
+An exercise, an equation or anything to calculate, prove or explain is a QUESTION, never GENERAL.
 History:
 {_history(messages)}
 """

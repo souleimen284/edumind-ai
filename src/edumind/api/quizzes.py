@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, HTTPException
 
-from edumind.learning.schemas import QuizAnswerRequest, QuizGenerateRequest
+from edumind.learning.schemas import MistakeRetryRequest, QuizAnswerRequest, QuizGenerateRequest
 
 
 def create_quiz_router(service) -> APIRouter:
@@ -59,5 +59,18 @@ def create_quiz_router(service) -> APIRouter:
     @router.get("/students/{student_id}/recommendations")
     def get_recommendations(student_id: str, course_id: str | None = None, limit: int = 10):
         return service.recommendations(student_id, course_id, limit)
+
+    @router.get("/students/{student_id}/mistakes")
+    def list_mistakes(student_id: str, course_id: str | None = None):
+        return service.mistakes.list(student_id, course_id)
+
+    @router.post("/students/{student_id}/mistakes/{question_id}/retry")
+    def retry_mistake(student_id: str, question_id: str, request: MistakeRetryRequest):
+        try:
+            return service.mistakes.retry(student_id, question_id, request.answer)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except RuntimeError as error:  # the language model could not grade the short answer
+            raise HTTPException(status_code=502, detail=str(error)) from error
 
     return router

@@ -17,6 +17,8 @@ class MessageRequest(BaseModel):
     message: str = Field(min_length=1)
     # Optional: with a student_id the tutor adapts to that student's learning profile.
     student_id: str | None = None
+    # Hint mode: 1 = small hint for this question, 2 = bigger hint, 3 = full solution of the same exercise.
+    help_level: int | None = Field(default=None, ge=1, le=3)
 
 
 class TutorMessageResponse(BaseModel):
@@ -28,6 +30,8 @@ class TutorMessageResponse(BaseModel):
     personalization: dict | None = None
     # Guardrail outcome: status ok|warning|rejected|failed, category, notes (codes), retries. Never hidden rules.
     guardrail: dict | None = None
+    # Hint mode only: {"level": 1|2|3}, the help given so far for the current exercise.
+    hint: dict | None = None
 
 
 class HistoryResponse(BaseModel):

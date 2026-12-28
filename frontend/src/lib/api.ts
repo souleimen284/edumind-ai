@@ -1,6 +1,6 @@
 import type {
-  GenerateQuizRequest, HistoryResponse, Profile, Quiz, QuizListItem, QuizResult, Recommendation,
-  TutorResponse,
+  GenerateQuizRequest, HelpLevel, HistoryResponse, MistakeNotebook, Profile, Quiz, QuizListItem, QuizResult,
+  Recommendation, RetryResult, TutorResponse,
 } from "./types";
 import { callLog } from "./callLog";
 
@@ -45,6 +45,8 @@ interface RequestOptions {
   rawBody?: Blob;
   query?: Record<string, string | number | undefined | null>;
   timeoutMs?: number;
+  /** Read a successful answer another way than JSON (e.g. an image). */
+  read?: (response: Response) => Promise<unknown>;
 }
 
 const SHORT = 30_000;
@@ -76,6 +78,11 @@ export async function request<T>(method: string, path: string, options: RequestO
       body: options.rawBody ?? (options.body !== undefined ? JSON.stringify(options.body) : undefined),
       signal: controller.signal,
     });
+    if (options.read && response.ok) {
+      const value = await options.read(response);
+      record(response.status, "(binary)");
+      return value as T;
+    }
     const text = await response.text();
     let parsed: unknown = null;
     if (text) {
@@ -122,13 +129,19 @@ export const api = {
       query: { course_id: courseId, filename: file.name, chunking_profile: profile, append: append ? "true" : undefined },
     }),
   courseJob: (jobId: string) => request<IngestJob>("GET", `/courses/jobs/${encodeURIComponent(jobId)}`),
+  /** One page of the course PDF, as an image. */
+  coursePage: (courseId: string, filename: string, page: number) =>
+    request<{ image: Blob; pageCount: number | null }>("GET", `/courses/${encodeURIComponent(courseId)}/pages/${page}`, {
+      query: { filename },
+      read: async (response) => ({ image: await response.blob(), pageCount: Number(response.headers.get("X-Page-Count")) || null }),
+    }),
   createConversation: (courseId: string) =>
     request<{ conversation_id: string; course_id: string }>("POST", "/conversations", {
       body: { course_id: courseId },
     }),
-  sendMessage: (conversationId: string, courseId: string, message: string, studentId?: string) =>
+  sendMessage: (conversationId: string, courseId: string, message: string, studentId?: string, helpLevel?: HelpLevel) =>
     request<TutorResponse>("POST", `/conversations/${encodeURIComponent(conversationId)}/messages`, {
-      body: { course_id: courseId, message, ...(studentId ? { student_id: studentId } : {}) },
+      body: { course_id: courseId, message, ...(studentId ? { student_id: studentId } : {}), ...(helpLevel ? { help_level: helpLevel } : {}) },
       timeoutMs: LLM,
     }),
   history: (conversationId: string) =>
@@ -150,6 +163,12 @@ export const api = {
     }),
   listQuizzes: (studentId: string) =>
     request<QuizListItem[]>("GET", "/quizzes", { query: { student_id: studentId } }),
+  mistakes: (studentId: string) =>
+    request<MistakeNotebook>("GET", `/students/${encodeURIComponent(studentId)}/mistakes`),
+  retryMistake: (studentId: string, questionId: string, answer: string) =>
+    request<RetryResult>("POST", `/students/${encodeURIComponent(studentId)}/mistakes/${encodeURIComponent(questionId)}/retry`, {
+      body: { answer }, timeoutMs: LLM,
+    }),
   profile: (studentId: string, courseId?: string) =>
     request<Profile>("GET", `/students/${encodeURIComponent(studentId)}/profile`, {
       query: { course_id: courseId },

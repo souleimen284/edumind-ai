@@ -4,6 +4,7 @@ import { CoursesPage } from "./pages/Courses";
 import { DashboardPage } from "./pages/Dashboard";
 import { DevPanel } from "./pages/DevPanel";
 import { HistoryPage } from "./pages/History";
+import { MistakesPage } from "./pages/Mistakes";
 import { QuizPage } from "./pages/Quiz";
 import { TutorPage } from "./pages/Tutor";
 
@@ -11,6 +12,7 @@ const TABS = [
   { id: "tutor", label: "AI Tutor" },
   { id: "courses", label: "Courses" },
   { id: "quiz", label: "Quiz Center" },
+  { id: "mistakes", label: "Mistakes" },
   { id: "dashboard", label: "Learning" },
   { id: "history", label: "History" },
   { id: "dev", label: "Developer" },
@@ -58,6 +60,7 @@ function Shell() {
         {tab === "tutor" && <TutorPage />}
         {tab === "courses" && <CoursesPage onUse={() => go("tutor")} />}
         {tab === "quiz" && <QuizPage openId={quizToOpen} onOpened={() => setQuizToOpen(null)} />}
+        {tab === "mistakes" && <MistakesPage />}
         {tab === "dashboard" && <DashboardPage onStartQuiz={(id) => { setQuizToOpen(id); go("quiz"); }} />}
         {tab === "history" && <HistoryPage onOpen={() => go("tutor")} />}
         {tab === "dev" && <DevPanel />}

@@ -3,7 +3,7 @@ import { Markdown } from "../components/Markdown";
 import { Sources } from "../components/Sources";
 import { Badge, Button, Card, Empty, ErrorBanner, Spinner, field } from "../components/ui";
 import { splitAnswerNotes } from "../lib/answerNotes";
-import type { GuardrailInfo } from "../lib/types";
+import type { GuardrailInfo, HelpLevel } from "../lib/types";
 import { useApp, type ChatMessage } from "../state/AppState";
 
 const EXAMPLES = [
@@ -11,6 +11,8 @@ const EXAMPLES = [
   "Comment montrer qu'une suite est croissante ?",
   "Comment résoudre une équation du second degré dans C quand le discriminant est négatif ?",
 ];
+
+const HELP_LABEL: Record<HelpLevel, string> = { 1: "Small hint", 2: "Bigger hint", 3: "Full solution" };
 
 const NOTE_TEXT: Record<string, string> = {
   invalid_citation: "Some page references in this answer could not be matched to the course pages that were retrieved.",
@@ -52,12 +54,14 @@ export function GuardrailNotice({ guardrail }: { guardrail?: GuardrailInfo | nul
   );
 }
 
-function AssistantMessage({ message }: { message: ChatMessage }) {
+function AssistantMessage({ message, courseId, onMoreHelp }: {
+  message: ChatMessage; courseId: string; onMoreHelp?: (level: HelpLevel) => void;
+}) {
   const { body, notes } = splitAnswerNotes(message.content);
   return (
     <Card className="max-w-3xl">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <Badge tone="indigo">Generated explanation</Badge>
+        <Badge tone="indigo">{message.helpLevel ? HELP_LABEL[message.helpLevel] : "Generated explanation"}</Badge>
         {message.personalization?.personalized && (
           <Badge tone="slate">
             Adapted to your level{message.personalization.focus_topic ? ` · ${message.personalization.focus_topic}` : ""}
@@ -73,6 +77,12 @@ function AssistantMessage({ message }: { message: ChatMessage }) {
         </div>
       )}
       <Markdown>{body}</Markdown>
+      {onMoreHelp && message.helpLevel && message.helpLevel < 3 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {message.helpLevel === 1 && <Button variant="secondary" onClick={() => onMoreHelp(2)}>Bigger hint</Button>}
+          <Button variant="secondary" onClick={() => onMoreHelp(3)}>Show the full solution</Button>
+        </div>
+      )}
       {notes.length > 0 && (
         <div role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="font-medium">Answer check · added by the backend</p>
@@ -86,7 +96,7 @@ function AssistantMessage({ message }: { message: ChatMessage }) {
           Loaded from conversation history: the backend keeps the text only, not the retrieved sources.
         </p>
       ) : (
-        <Sources sources={message.sources ?? []} />
+        <Sources sources={message.sources ?? []} courseId={courseId} />
       )}
       {!message.fromHistory && !(message.sources ?? []).length && !message.guardrail?.status.match(/rejected/) && (
         <p className="mt-3 border-t border-slate-100 pt-2 text-xs text-slate-400">No sources were retrieved for this answer.</p>
@@ -110,7 +120,7 @@ export function TutorPage() {
     const value = text.trim();
     if (!value || app.sending) return;
     setDraft("");
-    await app.send(value);
+    await app.send(value, app.settings.hintMode ? 1 : undefined);
   };
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -179,7 +189,11 @@ export function TutorPage() {
                 )}
               </div>
             ) : (
-              <AssistantMessage key={message.id} message={message} />
+              <AssistantMessage
+                key={message.id} message={message} courseId={app.active?.courseId ?? app.settings.courseId}
+                onMoreHelp={!app.sending && message.id === app.messages[app.messages.length - 1].id
+                  ? (level) => void app.send(level === 2 ? "Bigger hint" : "Show the full solution", level) : undefined}
+              />
             ),
           )}
           {app.startError && (
@@ -190,7 +204,7 @@ export function TutorPage() {
               <div className="w-full max-w-xl">
                 <ErrorBanner
                   error={new Error(app.startError.message)}
-                  onRetry={() => { const text = app.startError!.text; app.dismissStartError(); void app.send(text); }}
+                  onRetry={() => { const { text, helpLevel } = app.startError!; app.dismissStartError(); void app.send(text, helpLevel); }}
                 />
               </div>
             </div>
@@ -204,6 +218,10 @@ export function TutorPage() {
         className="border-t border-slate-200 bg-white px-4 py-3"
         onSubmit={(event) => { event.preventDefault(); void submit(); }}
       >
+        <label className="mx-auto mb-2 flex max-w-3xl items-center gap-2 text-sm text-slate-600">
+          <input type="checkbox" checked={app.settings.hintMode ?? false} onChange={(event) => app.updateSettings({ hintMode: event.target.checked })} />
+          Hint mode: help me find the answer myself
+        </label>
         <div className="mx-auto flex max-w-3xl items-end gap-2">
           <textarea
             aria-label="Your question"

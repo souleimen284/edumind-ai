@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { PageLink } from "../components/PageViewer";
 import { Badge, Button, Card, Empty, ErrorBanner, Spinner, field } from "../components/ui";
 import { api } from "../lib/api";
 import type { GenerateQuizRequest, Profile, Recommendation, TopicSummary } from "../lib/types";
@@ -142,7 +143,10 @@ export function DashboardPage({ onStartQuiz }: { onStartQuiz: (quizId: string) =
                   <p>{item.recommendation}</p>
                   <p className="mt-1 text-xs text-slate-500">{item.reason}</p>
                   {item.sources.length > 0 && (
-                    <p className="mt-1 text-xs text-slate-500">Course pages: {item.sources.map((s) => s.page_number).filter(Boolean).join(", ")}</p>
+                    <p className="mt-1 text-xs text-slate-500">Course pages:{" "}
+                      {item.sources.map((s, i) => s.page_number && s.filename ? (
+                        <PageLink key={i} className="mr-2" courseId={item.course_id} filename={s.filename} page={s.page_number}>{String(s.page_number)}</PageLink>
+                      ) : null)}</p>
                   )}
                   {quizAction?.request && (
                     <Button variant="secondary" className="mt-2" disabled={starting !== null} onClick={() => void startQuiz(key, quizAction.request!)}>

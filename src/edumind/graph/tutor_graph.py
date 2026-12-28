@@ -11,6 +11,7 @@ from edumind.rag.providers import LLMProvider
 from edumind.retrieval.hybrid_retriever import HybridRetriever
 
 from .contextualizer import ConversationContextualizer
+from .hints import BIGGER_HINT
 from .learning_nodes import LearningNodes
 from .nodes import TutorNodes
 from .routing import (
@@ -93,20 +94,25 @@ class TutorGraph:
         self.learning_nodes.service = service
 
     def invoke(
-        self, message: str, course_id: str, thread_id: str, student_id: str | None = None
+        self, message: str, course_id: str, thread_id: str, student_id: str | None = None,
+        help_level: int = 0,
     ) -> dict[str, Any]:
         if not message.strip():
             raise ValueError("message must not be empty")
         if not course_id.strip() or not thread_id.strip():
             raise ValueError("course_id and thread_id must not be empty")
+        config = {"configurable": {"thread_id": thread_id}}
+        if help_level >= BIGGER_HINT and not self.graph.get_state(config).values.get("help_question"):
+            raise ValueError("There is no exercise to continue in this conversation. Ask your question again in hint mode.")
         return self.graph.invoke(
             {
                 "messages": [{"role": "user", "content": message}],
                 "course_id": course_id,
                 "student_id": (student_id or "").strip(),
                 "thread_id": thread_id,
+                "help_level": help_level,
             },
-            {"configurable": {"thread_id": thread_id}},
+            config,
         )
 
     def history(self, thread_id: str) -> list[dict[str, str]]:

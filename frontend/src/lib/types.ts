@@ -43,7 +43,12 @@ export interface TutorResponse {
   personalization: Personalization | null;
   /** Absent on older backends. */
   guardrail?: GuardrailInfo | null;
+  /** Hint mode only: how much help was given for the current exercise. */
+  hint?: { level: HelpLevel } | null;
 }
+
+/** 1 small hint, 2 bigger hint, 3 full solution. */
+export type HelpLevel = 1 | 2 | 3;
 
 export interface HistoryResponse {
   conversation_id: string;
@@ -109,6 +114,41 @@ export interface QuizListItem {
   title: string;
   status: string;
   created_at: string;
+}
+
+export interface Mistake {
+  question_id: string;
+  quiz_id: string;
+  course_id: string;
+  quiz_title: string;
+  topic: string;
+  difficulty: Difficulty;
+  question_text: string;
+  question_type: QuestionType;
+  options: string[];
+  your_answer: string;
+  correct_answer: string;
+  explanation: string;
+  feedback: string;
+  source_filename: string;
+  source_page: number;
+  answered_at: string;
+  tries: number;
+  fixed: boolean;
+}
+
+export interface MistakeNotebook {
+  to_review: number;
+  fixed: number;
+  mistakes: Mistake[];
+}
+
+export interface RetryResult {
+  question_id: string;
+  fixed: boolean;
+  score: number;
+  max_score: number;
+  feedback: string;
 }
 
 export interface TopicHistoryPoint {

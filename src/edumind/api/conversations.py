@@ -45,7 +45,7 @@ def create_router(service) -> APIRouter:
     def send_message(conversation_id: str, request: MessageRequest):
         try:
             state = service.send(
-                conversation_id, request.course_id, request.message, request.student_id
+                conversation_id, request.course_id, request.message, request.student_id, request.help_level or 0
             )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
@@ -57,6 +57,7 @@ def create_router(service) -> APIRouter:
             sources=state.get("sources", []),
             insufficient_context=bool(state.get("insufficient_context", False)),
             guardrail=_public_guardrail(state.get("guardrail")),
+            hint=state.get("hint"),
             personalization=(
                 state["adaptation"] if (state.get("adaptation") or {}).get("personalized") else None
             ),

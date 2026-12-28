@@ -99,6 +99,19 @@ def test_fenced_json_is_accepted():
     assert data["formulas"][0]["latex"].startswith("$")
 
 
+@pytest.mark.parametrize("latex", [r"\sqrt{x}", r"\(x\)", r"\frac{a}{b}", r"\theta+\overrightarrow{AB}"])
+def test_latex_with_single_backslashes_is_repaired(latex):
+    # Real Gemini reply, page 44 (2026-12-26): "Invalid \\escape" made the whole page fail.
+    raw = '{"text": "Soit $' + latex + '$", "formulas": [{"latex": "' + latex + '", "display": false}]}'
+    data = parse_vision_json(raw)
+    assert data["formulas"][0]["latex"] == latex and data["text"] == f"Soit ${latex}$"
+
+
+def test_a_correct_reply_keeps_its_line_breaks():
+    text = "Soit\nu une suite et $\\frac{a}{b}$"
+    assert parse_vision_json(json.dumps({"text": text}))["text"] == text
+
+
 @pytest.mark.parametrize("raw", ["not json", "[]", json.dumps({"formulas": []}), json.dumps({"text": "t", "formulas": "x"}), json.dumps({"text": "t", "formulas": [{"nolatex": 1}]})])
 def test_malformed_responses_fail_without_inventing(tmp_path, raw):
     pdf = make_pdf(tmp_path / "a.pdf", ["x"])

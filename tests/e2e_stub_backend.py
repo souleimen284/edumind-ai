@@ -56,6 +56,11 @@ class ScriptedLLM:
             return json.dumps({"intent": "QUESTION"})
         if "Rewrite the latest" in prompt:
             return json.dumps({"standalone_question": "Dérivée seconde et point d'inflexion ?"})
+        if "NEVER state the final result" in prompt:  # hint mode
+            bigger = "ONE bigger hint" in prompt
+            return json.dumps({"answer": "Calcule d'abord $f'(x)$, puis dérive encore une fois (p. 44)." if bigger
+                               else "Quelle définition du cours relie $f'$ et $f''$ (p. 44) ?",
+                               "insufficient_context": False, "cited_pages": [44], "final_answer": "$f''(x) = -6x - 6$"})
         if "Return only JSON with this shape" in prompt:  # math tutor prompt
             return json.dumps({"answer": "La **dérivée seconde** de $f$ est $f''(x) = (f'(x))'$. Un point d'inflexion "
                                          "est un point où $(C_f)$ traverse sa tangente (p. 44). Voir aussi la page 99.\n\n$$f''(x) = -6x - 6$$",
@@ -103,9 +108,16 @@ class ScriptedLLM:
         return json.dumps({"title": "Quiz de démonstration (stub)", "questions": questions})
 
 
+class StubStore:
+    """Lists the math book so that its pages can be opened (the real PDF when it is on this machine)."""
+
+    def list_courses(self):
+        return [{"course_id": "math", "files": [MATH_FILE], "chunks": 3, "pages": 3}]
+
+
 def build_app(directory: Path):
     tutor = TutorGraph(StubRetriever(), ScriptedLLM(), directory / "conversations.sqlite")
-    return create_app(settings=Settings(quiz_database_path=directory / "learning.sqlite"), tutor=tutor)
+    return create_app(settings=Settings(quiz_database_path=directory / "learning.sqlite"), tutor=tutor, knowledge_base=StubStore())
 
 
 def main() -> None:
