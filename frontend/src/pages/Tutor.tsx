@@ -129,9 +129,9 @@ function AssistantMessage({ message, courseId }: { message: ChatMessage; courseI
   );
 }
 
-export function TutorPage() {
+export function TutorPage({ initialDraft = "", onDraftUsed }: { initialDraft?: string; onDraftUsed?: () => void }) {
   const app = useApp();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
   const bottom = useRef<HTMLDivElement>(null);
   const lastQuestion = useRef<HTMLDivElement>(null);
   const hasMessages = app.messages.length > 0;
@@ -162,6 +162,7 @@ export function TutorPage() {
     const value = text.trim();
     if (!value || app.sending) return;
     setDraft("");
+    onDraftUsed?.();
     await app.send(value);
   };
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {

@@ -2,10 +2,10 @@
 
 from fastapi import APIRouter, HTTPException
 
-from edumind.learning.schemas import MistakeRetryRequest, QuizAnswerRequest, QuizGenerateRequest, QuizHintRequest
+from edumind.learning.schemas import MistakeRetryRequest, QuizAnswerRequest, QuizGenerateRequest, QuizHintRequest, StudyRequest
 
 
-def create_quiz_router(service) -> APIRouter:
+def create_quiz_router(service, knowledge_base=None) -> APIRouter:
     router = APIRouter(tags=["learning"])
 
     @router.post("/quizzes/generate")
@@ -55,6 +55,19 @@ def create_quiz_router(service) -> APIRouter:
     def list_quizzes(student_id: str):
         return service.list_quizzes(student_id)
 
+    @router.get("/students")
+    def list_students():
+        return service.list_students()
+
+    @router.post("/students/{student_id}/study")
+    def study_topic(student_id: str, request: StudyRequest):
+        try:
+            return service.study.lesson(student_id, request.course_id, request.topic)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except RuntimeError as error:  # the language model could not be reached
+            raise HTTPException(status_code=502, detail=str(error)) from error
+
     @router.get("/students/{student_id}/profile")
     def get_profile(student_id: str, course_id: str | None = None):
         return service.profile(student_id, course_id)
@@ -70,6 +83,11 @@ def create_quiz_router(service) -> APIRouter:
     @router.get("/students/{student_id}/recommendations")
     def get_recommendations(student_id: str, course_id: str | None = None, limit: int = 10):
         return service.recommendations(student_id, course_id, limit)
+
+    @router.get("/students/{student_id}/report")
+    def get_report(student_id: str, course_id: str | None = None):
+        known = bool(course_id) and knowledge_base is not None and knowledge_base.has_course(course_id)
+        return service.reports.report(student_id, course_id, knowledge_base.get_documents(course_id) if known else ())
 
     @router.get("/students/{student_id}/mistakes")
     def list_mistakes(student_id: str, course_id: str | None = None):

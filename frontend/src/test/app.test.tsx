@@ -233,7 +233,7 @@ describe("Learning dashboard", () => {
     expect(screen.getByRole("img", { name: /Quiz scores: 33, 67 percent/ })).toBeInTheDocument();
     expect(screen.getByText(/Course pages:/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "44" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Start the suggested quiz" }));
+    await user.click(screen.getByRole("button", { name: "I know it, test me" }));
     expect(await screen.findByText("Quiz ciblé")).toBeInTheDocument();
     expect(calls.find((c) => c.url.endsWith("/quizzes/generate"))?.body).toEqual(request);
   });

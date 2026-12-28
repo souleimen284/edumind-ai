@@ -94,6 +94,18 @@ class QuizHint(Base):
     __table_args__ = (UniqueConstraint("quiz_question_id", "level"),)
 
 
+class StudyLesson(Base):
+    """The lesson written for a student on a weak topic (JSON), reused until they answer new questions on it."""
+
+    __tablename__ = "study_lessons"
+    student_id: Mapped[str] = mapped_column(ForeignKey("students.id"), primary_key=True)
+    course_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    topic: Mapped[str] = mapped_column(String(300), primary_key=True)
+    answers_seen: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class TopicProgress(Base):
     __tablename__ = "topic_progress"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

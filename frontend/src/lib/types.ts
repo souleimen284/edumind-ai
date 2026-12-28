@@ -93,6 +93,10 @@ export interface Quiz {
 
 export interface Evaluation {
   question_id: string;
+  /** Present when a finished quiz is opened again. */
+  submitted_answer?: string;
+  correct_answer?: string;
+  explanation?: string;
   score: number;
   max_score: number;
   is_correct: boolean;
@@ -117,6 +121,27 @@ export interface QuizListItem {
   title: string;
   status: string;
   created_at: string;
+  completed_at?: string | null;
+  questions?: number;
+  correct?: number | null;
+  percentage?: number | null;
+}
+
+export interface StudentListItem {
+  student_id: string;
+  quizzes: number;
+  completed: number;
+  last_active: string | null;
+}
+
+export interface StudyLesson {
+  topic: string;
+  course_id: string;
+  goal: string;
+  key_ideas: { title: string; text: string; page: number | null; filename: string | null }[];
+  corrections: { mistake: string; correction: string }[];
+  example: { problem: string; steps: string[]; result: string };
+  cards: { front: string; back: string }[];
 }
 
 export interface Mistake {
@@ -152,6 +177,35 @@ export interface RetryResult {
   score: number;
   max_score: number;
   feedback: string;
+}
+
+export interface ReportQuiz {
+  quiz_id: string;
+  title: string;
+  topic: string | null;
+  difficulty: Difficulty;
+  /** UTC, with its "Z". */
+  completed_at: string | null;
+  questions: number;
+  correct: number;
+  percentage: number;
+}
+
+export interface ReportChapter {
+  title: string;
+  filename: string;
+  first_page: number;
+  questions: number;
+  correct: number;
+}
+
+export interface StudentReport {
+  student_id: string;
+  course_id: string | null;
+  quizzes: ReportQuiz[];
+  reviews: { reviewed_at: string | null; fixed: boolean }[];
+  chapters: ReportChapter[];
+  next_chapters: string[];
 }
 
 export interface TopicHistoryPoint {

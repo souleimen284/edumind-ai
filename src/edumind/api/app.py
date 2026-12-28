@@ -103,5 +103,5 @@ def create_app(
             ),
         )
         tutor.attach_learning(learning_service)
-        app.include_router(create_quiz_router(learning_service))
+        app.include_router(create_quiz_router(learning_service, knowledge_base))
     return app

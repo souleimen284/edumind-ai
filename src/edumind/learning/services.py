@@ -6,7 +6,7 @@ import re
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from edumind.math.compare import compare_answers
 from edumind.rag.jsonutil import loads_lenient, repair_latex
@@ -27,7 +27,9 @@ from .mistakes import MistakeService
 from .models import Quiz, QuizQuestion, Student, StudentAnswer, TopicProgress
 from .profile import ProfileService
 from .recommendations import RecommendationService
+from .report import ReportService, _utc
 from .schemas import GeneratedQuiz, QuizGenerateRequest, ShortAnswerGrade, describe_quiz_error
+from .study import StudyService
 from .topics import normalize_text, normalize_topic, normalize_true_false
 
 
@@ -90,6 +92,8 @@ class QuizService:
         self.recommender = RecommendationService(self.profiles, retriever)
         self.mistakes = MistakeService(session_factory, self._evaluate)
         self.hints = HintService(session_factory, llm)
+        self.reports = ReportService(session_factory, self.profiles)
+        self.study = StudyService(session_factory, retriever, llm)
 
     def _ensure_student(self, session, student_id: str) -> None:
         if session.get(Student, student_id) is None:
@@ -365,7 +369,9 @@ class QuizService:
                 )
             )
             items = [{
-                "question_id": answer.quiz_question_id, "score": answer.score,
+                "question_id": answer.quiz_question_id, "submitted_answer": answer.submitted_answer,
+                "correct_answer": answer.question.correct_option or answer.question.expected_answer,
+                "explanation": answer.question.explanation, "score": answer.score,
                 "max_score": answer.max_score, "is_correct": answer.is_correct,
                 "feedback": answer.feedback,
                 "missing_concepts": json.loads(answer.missing_concepts),
@@ -383,5 +389,23 @@ class QuizService:
             )
             return [{
                 "id": quiz.id, "course_id": quiz.course_id, "title": quiz.title,
-                "status": quiz.status, "created_at": quiz.created_at.isoformat(),
+                "status": quiz.status, "created_at": _utc(quiz.created_at), "completed_at": _utc(quiz.completed_at),
+                "questions": len(quiz.questions), **self._score(quiz),
             } for quiz in quizzes]
+
+    @staticmethod
+    def _score(quiz: Quiz) -> dict:
+        answers = [answer for question in quiz.questions for answer in question.answers]
+        possible = sum(answer.max_score for answer in answers)
+        return {"correct": sum(bool(answer.is_correct) for answer in answers) if answers else None,
+                "percentage": round(sum(answer.score for answer in answers) / possible * 100, 1) if possible else None}
+
+    def list_students(self) -> list[dict]:
+        """Students who have at least one quiz, the most recently active first."""
+        with self.session_factory() as session:
+            last = func.max(func.coalesce(Quiz.completed_at, Quiz.created_at))
+            rows = session.execute(
+                select(Quiz.student_id, func.count(Quiz.id), func.count(Quiz.completed_at), last)
+                .group_by(Quiz.student_id).order_by(last.desc(), Quiz.student_id)
+            ).all()
+        return [{"student_id": student, "quizzes": total, "completed": done, "last_active": _utc(when)} for student, total, done, when in rows]

@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PageLink } from "../components/PageViewer";
+import { ProgressOverview } from "../components/ProgressOverview";
+import { StudyLesson } from "../components/StudyLesson";
 import { Badge, Button, Card, Empty, ErrorBanner, Spinner, field } from "../components/ui";
 import { api } from "../lib/api";
 import type { GenerateQuizRequest, Profile, Recommendation, TopicSummary } from "../lib/types";
 import { useApp } from "../state/AppState";
 
+const STUDY_TITLE: Record<string, string> = { high: "You are weak in", medium: "Strengthen", low: "Go further in" };
 const priorityTone = { high: "red", medium: "amber", low: "green" } as const;
 
 function Sparkline({ points }: { points: number[] }) {
@@ -24,42 +27,54 @@ function TopicRow({ topic }: { topic: TopicSummary }) {
       <td className="py-2 pr-3 font-medium">{topic.topic}<div className="text-xs font-normal text-slate-400">{topic.course_id}</div></td>
       <td className="py-2 pr-3 tabular-nums">{Math.round(topic.mastery_score)}%</td>
       <td className="py-2 pr-3"><Badge tone={topic.needs_attention ? "amber" : "slate"}>{topic.mastery_level.replace(/_/g, " ")}</Badge></td>
-      <td className="py-2 pr-3 text-xs text-slate-600">{topic.status.replace(/_/g, " ")}{topic.flags.length ? ` · ${topic.flags.join(", ")}` : ""}</td>
+      <td className="py-2 pr-3 text-xs text-slate-600">{topic.status.replace(/_/g, " ")}{topic.flags.filter((flag) => flag !== topic.status).map((flag) => ` · ${flag.replace(/_/g, " ")}`).join("")}</td>
       <td className="py-2 pr-3"><Sparkline points={topic.history.map((h) => h.percentage)} /></td>
       <td className="py-2 text-xs text-slate-600">{topic.missed_concepts.length ? topic.missed_concepts.map((m) => `${m.concept} (${m.count})`).join(", ") : "—"}</td>
     </tr>
   );
 }
 
-export function DashboardPage({ onStartQuiz }: { onStartQuiz: (quizId: string) => void }) {
+export function DashboardPage({ onStartQuiz, onAskTutor }: {
+  onStartQuiz: (quizId: string) => void; onAskTutor: (courseId: string, question: string) => void;
+}) {
   const { settings, updateSettings } = useApp();
-  const [scope, setScope] = useState<"all" | "course">("all");
+  const [subject, setSubject] = useState(settings.courseId); // "" = all courses
+  const [courses, setCourses] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    api.listCourses().then((result) => { if (!cancelled) setCourses(result.courses.map((course) => course.course_id)); }, () => undefined);
+    return () => { cancelled = true; };
+  }, []);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [recommendations, setRecommendations] = useState<Recommendation[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [studying, setStudying] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
   const [startError, setStartError] = useState<unknown>(null);
 
   const student = settings.studentId.trim();
+  const latest = useRef(0); // a slow answer for the previous student or subject must not replace the new one
   const load = useCallback(async () => {
+    const request = ++latest.current;
     if (!student) return;
     setLoading(true); setError(null);
-    const course = scope === "course" ? settings.courseId.trim() : undefined;
+    const course = subject || undefined;
     try {
       const [p, r] = await Promise.all([api.profile(student, course), api.recommendations(student, course)]);
-      setProfile(p); setRecommendations(r);
+      if (request !== latest.current) return;
+      setProfile(p); setRecommendations(r); setStudying(null);
     } catch (e) {
-      setError(e);
+      if (request === latest.current) setError(e);
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
-  }, [student, scope, settings.courseId]);
-  // Fetch on mount and whenever the student or scope changes; the loading flag is intentional.
+  }, [student, subject]);
+  // Fetch on mount and whenever the student or subject changes; the loading flag is intentional.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load(); }, [load]);
 
-  const startQuiz = async (key: string, request: Record<string, unknown>) => {
+  const startQuiz = async (key: string, request: Record<string, unknown> | GenerateQuizRequest) => {
     setStarting(key); setStartError(null);
     try {
       const quiz = await api.generateQuiz(request as unknown as GenerateQuizRequest);
@@ -78,9 +93,10 @@ export function DashboardPage({ onStartQuiz }: { onStartQuiz: (quizId: string) =
         <label className="text-sm">Student id
           <input className={`${field} w-48`} value={settings.studentId} onChange={(e) => updateSettings({ studentId: e.target.value })} />
         </label>
-        <label className="text-sm">Scope
-          <select className={field} value={scope} onChange={(e) => setScope(e.target.value as "all" | "course")}>
-            <option value="all">All courses</option><option value="course">Course “{settings.courseId}” only</option>
+        <label className="text-sm">Subject
+          <select className={field} value={subject} onChange={(e) => setSubject(e.target.value)}>
+            <option value="">All courses</option>
+            {[...new Set([subject || settings.courseId, ...courses])].sort().map((course) => <option key={course} value={course}>{course}</option>)}
           </select>
         </label>
         <Button variant="secondary" onClick={() => void load()} disabled={loading}>Refresh</Button>
@@ -88,6 +104,8 @@ export function DashboardPage({ onStartQuiz }: { onStartQuiz: (quizId: string) =
       </Card>
       <ErrorBanner error={error} onRetry={() => void load()} />
       {empty && <Empty title="No learning data yet">Complete a quiz in the Quiz Center: mastery, weak topics and recommendations are computed from your graded answers.</Empty>}
+      {student && profile && <ProgressOverview key={`${student}/${subject}`} student={student} course={subject || undefined} starting={starting} onStartQuiz={(key, request) => void startQuiz(key, request)} />}
+      <ErrorBanner error={startError} />
       {profile && !empty && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -107,7 +125,7 @@ export function DashboardPage({ onStartQuiz }: { onStartQuiz: (quizId: string) =
             )}
             <div className="overflow-x-auto">
               <table className="w-full min-w-[40rem] text-left text-sm">
-                <thead><tr className="text-xs text-slate-500"><th className="pb-1 font-medium">Topic</th><th className="pb-1 font-medium">Mastery</th><th className="pb-1 font-medium">Level</th><th className="pb-1 font-medium">Status</th><th className="pb-1 font-medium">Trend</th><th className="pb-1 font-medium">Missed concepts</th></tr></thead>
+                <thead><tr className="text-xs text-slate-500"><th className="pb-1 font-medium">Topic</th><th className="pb-1 pr-3 font-medium">Mastery</th><th className="pb-1 font-medium">Level</th><th className="pb-1 font-medium">Status</th><th className="pb-1 font-medium">Trend</th><th className="pb-1 font-medium">Missed concepts</th></tr></thead>
                 <tbody>{profile.topics.map((topic) => <TopicRow key={`${topic.course_id}-${topic.topic}`} topic={topic} />)}</tbody>
               </table>
             </div>
@@ -115,7 +133,7 @@ export function DashboardPage({ onStartQuiz }: { onStartQuiz: (quizId: string) =
           <Card>
             <h2 className="mb-2 font-semibold">Recent quizzes</h2>
             <ul className="divide-y divide-slate-100 text-sm">
-              {profile.quiz_history.slice(0, 10).map((quiz) => (
+              {profile.quiz_history.slice(-10).reverse().map((quiz) => (
                 <li key={quiz.quiz_id} className="flex items-center justify-between gap-3 py-1.5">
                   <span className="min-w-0 truncate">{quiz.title} <span className="text-xs text-slate-400">{quiz.course_id}{quiz.completed_at ? ` · ${new Date(quiz.completed_at).toLocaleDateString()}` : ""}</span></span>
                   <span className="tabular-nums">{quiz.percentage}%</span>
@@ -127,31 +145,40 @@ export function DashboardPage({ onStartQuiz }: { onStartQuiz: (quizId: string) =
       )}
       {recommendations && recommendations.length > 0 && (
         <Card>
-          <h2 className="mb-2 font-semibold">Recommendations</h2>
-          <ErrorBanner error={startError} />
+          <h2 className="font-semibold">Recommendations</h2>
+          <p className="mb-3 mt-1 text-sm text-slate-600">Study first, then test yourself: each lesson is made from your own mistakes and your book.</p>
           <ul className="space-y-3">
             {recommendations.map((item, index) => {
               const quizAction = item.actions.find((a) => a.type === "generate_quiz" && a.request);
               const key = `${item.course_id}-${item.topic}-${index}`;
+              const open = studying === key;
+              const test = quizAction?.request ? () => void startQuiz(key, quizAction.request!) : undefined;
               return (
-                <li key={key} className="rounded-lg border border-slate-200 p-3 text-sm">
+                <li key={key} className="rounded-lg border border-slate-200 p-4 text-sm">
                   <div className="mb-1 flex flex-wrap items-center gap-2">
+                    <span className="text-base font-medium">{STUDY_TITLE[item.priority] ?? STUDY_TITLE.low} {item.topic}</span>
                     <Badge tone={priorityTone[item.priority as keyof typeof priorityTone] ?? "slate"}>{item.priority} priority</Badge>
-                    <span className="font-medium">{item.topic}</span>
-                    {item.suggested_difficulty && <Badge>suggested: {item.suggested_difficulty}</Badge>}
                   </div>
-                  <p>{item.recommendation}</p>
-                  <p className="mt-1 text-xs text-slate-500">{item.reason}</p>
+                  <p className="text-slate-700">{item.recommendation}</p>
                   {item.sources.length > 0 && (
                     <p className="mt-1 text-xs text-slate-500">Course pages:{" "}
                       {item.sources.map((s, i) => s.page_number && s.filename ? (
                         <PageLink key={i} className="mr-2" courseId={item.course_id} filename={s.filename} page={s.page_number}>{String(s.page_number)}</PageLink>
                       ) : null)}</p>
                   )}
-                  {quizAction?.request && (
-                    <Button variant="secondary" className="mt-2" disabled={starting !== null} onClick={() => void startQuiz(key, quizAction.request!)}>
-                      {starting === key ? "Generating…" : "Start the suggested quiz"}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <Button aria-expanded={open} variant={open ? "secondary" : "primary"} onClick={() => setStudying(open ? null : key)}>
+                      {open ? "Close the lesson" : "Study this part"}
                     </Button>
+                    {test && !open && (
+                      <Button variant="ghost" disabled={starting !== null} onClick={test}>{starting === key ? "Generating…" : "I know it, test me"}</Button>
+                    )}
+                  </div>
+                  {open && (
+                    <div className="mt-4">
+                      <StudyLesson student={student} course={item.course_id} topic={item.topic} testing={starting !== null}
+                        onAskTutor={(question) => onAskTutor(item.course_id, question)} onTest={test} />
+                    </div>
                   )}
                 </li>
               );

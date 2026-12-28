@@ -61,6 +61,18 @@ class ScriptedLLM:
         if "without giving the answer" in prompt:  # quiz hint
             return json.dumps({"hint": "Pose l'équation $f''(x) = 0$, puis étudie le signe de part et d'autre." if "ONE bigger hint" in prompt
                                else "Que doit faire $f''$ en un point d'inflexion ?"})
+        if "is weak in this topic" in prompt:  # study lesson
+            return json.dumps({
+                "goal": "Tu sauras reconnaître un point d'inflexion à partir de la dérivée seconde.",
+                "key_ideas": [{"title": "La dérivée seconde", "text": "C'est la dérivée de la dérivée : $f'' = (f')'$. Elle dit dans quel sens la courbe se plie.", "page": 44},
+                              {"title": "Le point d'inflexion", "text": "La courbe y traverse sa tangente. Il faut que $f''$ s'annule **et change de signe**.", "page": 999}],
+                "corrections": [{"mistake": "Tu as choisi $x_0 = 1$ en oubliant le signe moins.", "correction": "Résous $-6x - 6 = 0$ : on ajoute 6, puis on divise par $-6$, donc $x = -1$."}],
+                "example": {"problem": "Trouver le point d'inflexion de $f(x) = x^3 - 3x^2$.",
+                            "steps": ["On dérive une fois : $f'(x) = 3x^2 - 6x$.", "On dérive encore : $f''(x) = 6x - 6$.", "$f''(x) = 0$ donne $x = 1$, et le signe change."],
+                            "result": "Le point d'inflexion est en $x = 1$."},
+                "cards": [{"front": "Que faut-il vérifier en plus de $f''(x_0) = 0$ ?", "back": "Que $f''$ change de signe en $x_0$."},
+                          {"front": "Que fait la courbe en un point d'inflexion ?", "back": "Elle traverse sa tangente."},
+                          {"front": "Que vaut la dérivée de $x^3$ ?", "back": "$3x^2$"}]})
         if "would ask a tutor" in prompt:  # suggested questions
             return json.dumps({"questions": ["Comment se charge un condensateur ?", "Qu'est-ce que la demi-vie d'un noyau ?",
                                              "Comment décrire une onde progressive ?"] if "condensateur" in prompt else

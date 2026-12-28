@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppStateProvider } from "./state/AppState";
+import { AppStateProvider, useApp } from "./state/AppState";
 import { CoursesPage } from "./pages/Courses";
 import { DashboardPage } from "./pages/Dashboard";
 import { DevPanel } from "./pages/DevPanel";
@@ -26,7 +26,9 @@ function tabFromHash(): TabId {
 
 function Shell() {
   const [tab, setTab] = useState<TabId>(tabFromHash);
+  const { updateSettings, newConversation } = useApp();
   const [quizToOpen, setQuizToOpen] = useState<string | null>(null);
+  const [question, setQuestion] = useState("");
 
   useEffect(() => {
     const onHash = () => setTab(tabFromHash());
@@ -36,6 +38,13 @@ function Shell() {
   const go = (next: TabId) => {
     window.history.pushState(null, "", `#${next}`);
     setTab(next);
+  };
+  /** Opens a new conversation of that course with the question written, for the student to complete or send. */
+  const askTutor = (courseId: string, text: string) => {
+    updateSettings({ courseId });
+    newConversation();
+    setQuestion(text);
+    go("tutor");
   };
 
   return (
@@ -57,11 +66,11 @@ function Shell() {
         ))}
       </nav>
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-        {tab === "tutor" && <TutorPage />}
+        {tab === "tutor" && <TutorPage initialDraft={question} onDraftUsed={() => setQuestion("")} />}
         {tab === "courses" && <CoursesPage onUse={() => go("tutor")} />}
         {tab === "quiz" && <QuizPage openId={quizToOpen} onOpened={() => setQuizToOpen(null)} />}
         {tab === "mistakes" && <MistakesPage />}
-        {tab === "dashboard" && <DashboardPage onStartQuiz={(id) => { setQuizToOpen(id); go("quiz"); }} />}
+        {tab === "dashboard" && <DashboardPage onStartQuiz={(id) => { setQuizToOpen(id); go("quiz"); }} onAskTutor={askTutor} />}
         {tab === "history" && <HistoryPage onOpen={() => go("tutor")} />}
         {tab === "dev" && <DevPanel />}
       </main>

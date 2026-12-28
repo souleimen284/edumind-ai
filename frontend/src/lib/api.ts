@@ -1,6 +1,7 @@
 import type {
   GenerateQuizRequest, HistoryResponse, MistakeNotebook, Profile, Quiz, QuizHints, QuizListItem, QuizResult,
-  Recommendation, RetryResult, TutorResponse,
+  Recommendation, RetryResult, StudentListItem, StudentReport, StudyLesson,
+  TutorResponse,
 } from "./types";
 import { callLog } from "./callLog";
 
@@ -177,6 +178,14 @@ export const api = {
     request<RetryResult>("POST", `/students/${encodeURIComponent(studentId)}/mistakes/${encodeURIComponent(questionId)}/retry`, {
       body: { answer }, timeoutMs: LLM,
     }),
+  /** Students who have at least one quiz. */
+  students: () => request<StudentListItem[]>("GET", "/students"),
+  /** A lesson on a weak topic. The first call may ask the language model; then it is saved. */
+  study: (studentId: string, courseId: string, topic: string) =>
+    request<StudyLesson>("POST", `/students/${encodeURIComponent(studentId)}/study`, { body: { course_id: courseId, topic }, timeoutMs: LLM }),
+  /** Dated quiz results (all courses, or one) and, for one course, progress through its chapters. */
+  report: (studentId: string, courseId?: string) =>
+    request<StudentReport>("GET", `/students/${encodeURIComponent(studentId)}/report`, { query: { course_id: courseId } }),
   profile: (studentId: string, courseId?: string) =>
     request<Profile>("GET", `/students/${encodeURIComponent(studentId)}/profile`, {
       query: { course_id: courseId },

@@ -77,7 +77,7 @@ describe("quiz hints", () => {
       { method: "POST", match: /\/quizzes\/q1\/questions\/a\/hint$/, handler: () => replies.shift()! }]);
     render(<App />);
     await user.click(screen.getByRole("button", { name: "Quiz Center" }));
-    await user.click(await screen.findByRole("button", { name: /pending/ }));
+    await user.click(await screen.findByRole("button", { name: /not finished/ }));
     await user.click(await screen.findByRole("button", { name: "Give me a hint" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 429");
     await user.click(screen.getByRole("button", { name: "Give me a hint" }));
@@ -94,7 +94,7 @@ describe("quiz hints", () => {
     mockFetch([...routes, { method: "GET", match: /\/quizzes\/q1\?/, body: quiz({ hints: ["Indice un"] }) }]);
     render(<App />);
     await user.click(screen.getByRole("button", { name: "Quiz Center" }));
-    await user.click(await screen.findByRole("button", { name: /pending/ }));
+    await user.click(await screen.findByRole("button", { name: /not finished/ }));
     expect(await screen.findByText("Indice un")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Another hint" })).toBeInTheDocument();
   });
