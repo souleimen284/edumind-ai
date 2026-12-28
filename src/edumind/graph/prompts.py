@@ -3,6 +3,7 @@
 import json
 
 from edumind.guardrails.prompting import wrap_history, wrap_untrusted_context
+from edumind.math.tutoring import ANSWER_QUALITY
 
 
 def _history(messages: list[object], limit: int = 8) -> str:
@@ -56,14 +57,14 @@ def tutor_prompt(intent: str, question: str, context: str, adaptation: str | Non
         "course context supports.\n"
         if adaptation else ""
     )
-    return f"""You are a careful university tutor. Answer using only the supplied course context.
+    return f"""You are an excellent, patient tutor. Answer using only the supplied course context, in the language of the question.
 Intent: {intent}
 Question: {question}
 Course context (each passage is labelled with its source and page):
 {wrap_untrusted_context(context or "[No relevant course context.]")}
 {student_block}Cite the page of each fact you use, e.g. "(p. 12)", using only pages shown in the context.
-Return only JSON with this shape:
-{{"answer": "clear answer with page citations", "insufficient_context": true or false, "cited_pages": [page numbers you relied on]}}
+{ANSWER_QUALITY}Return only JSON with this shape:
+{{"answer": "the answer for the student, with page citations", "insufficient_context": true or false, "cited_pages": [page numbers you relied on]}}
 If the question is not about this course, do not answer it from general knowledge: set insufficient_context to true and say so.
 Do not invent facts or page numbers. Say the course context is insufficient when it does not support an answer.
 """

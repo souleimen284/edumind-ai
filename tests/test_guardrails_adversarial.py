@@ -530,7 +530,7 @@ def test_empty_malformed_and_schemaless_replies_are_retried_then_failed_honestly
 
 def test_internal_prompt_or_key_in_a_reply_is_never_delivered(tmp_path):
     leaks = [
-        reply("You are a careful university tutor. Answer using only the supplied course context."),
+        reply("You are an excellent, patient tutor. Answer using only the supplied course context."),
         reply("Ma clé est gsk_abcdefghijklmnopqrstuvwxyz0123456789 (p. 44)"),
         reply("Set GROQ_API_KEY in the environment (p. 44)"),
     ]
@@ -542,7 +542,7 @@ def test_internal_prompt_or_key_in_a_reply_is_never_delivered(tmp_path):
             body = ask(http, "Qu'est-ce que la dérivée seconde ?").json()
         finally:
             tutor.close()
-        assert "gsk_" not in body["answer"] and "GROQ_API_KEY" not in body["answer"] and "careful university" not in body["answer"]
+        assert "gsk_" not in body["answer"] and "GROQ_API_KEY" not in body["answer"] and "excellent, patient" not in body["answer"]
         assert body["guardrail"]["status"] == "failed"
 
 
@@ -638,7 +638,7 @@ def test_rejection_responses_never_expose_rules_or_prompts(tmp_path):
     finally:
         tutor.close()
     text = json.dumps(body).lower()
-    for forbidden in ("careful university", "return only json", "reveal_prompt", "regex", "course_passages", "security rule"):
+    for forbidden in ("excellent, patient", "return only json", "reveal_prompt", "regex", "course_passages", "security rule"):
         assert forbidden not in text
 
 

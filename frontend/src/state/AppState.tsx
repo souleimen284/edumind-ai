@@ -4,7 +4,7 @@ import {
   loadConversations, loadSettings, saveConversations, saveSettings,
   type Settings, type StoredConversation,
 } from "../lib/storage";
-import type { GuardrailInfo, HelpLevel, Personalization, SourceItem } from "../lib/types";
+import type { GuardrailInfo, Personalization, SourceItem } from "../lib/types";
 
 export interface ChatMessage {
   id: string;
@@ -14,8 +14,6 @@ export interface ChatMessage {
   insufficientContext?: boolean;
   guardrail?: GuardrailInfo | null;
   personalization?: Personalization | null;
-  /** On a question: the help asked for (kept for Retry). On an answer: the help given. */
-  helpLevel?: HelpLevel;
   /** True when this message came from /history, which stores only role and text. */
   fromHistory?: boolean;
   failed?: string;
@@ -32,12 +30,12 @@ interface AppState {
   loadingHistory: boolean;
   historyError: unknown;
   /** Set when the first message could not even create its conversation (nothing was sent). */
-  startError: { text: string; message: string; helpLevel?: HelpLevel } | null;
+  startError: { text: string; message: string } | null;
   dismissStartError: () => void;
   newConversation: () => void;
   openConversation: (id: string) => Promise<void>;
   deleteConversation: (id: string) => Promise<void>;
-  send: (text: string, helpLevel?: HelpLevel) => Promise<void>;
+  send: (text: string) => Promise<void>;
   retry: (messageId: string) => Promise<void>;
   /** The last raw tutor response, for the developer panel. */
   lastTutor: { at: string; payload: unknown } | null;
@@ -56,7 +54,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [sending, setSending] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState<unknown>(null);
-  const [startError, setStartError] = useState<AppState["startError"]>(null);
+  const [startError, setStartError] = useState<{ text: string; message: string } | null>(null);
   const [lastTutor, setLastTutor] = useState<AppState["lastTutor"]>(null);
   const inFlight = useRef(false); // a second request must never start while one is running
 
@@ -119,12 +117,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setActiveId((current) => (current === id ? null : current));
   }, [persist]);
 
-  const run = useCallback(async (text: string, helpLevel?: HelpLevel, replaceId?: string) => {
+  const run = useCallback(async (text: string, replaceId?: string) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setSending(true);
     setStartError(null);
-    const userMessage: ChatMessage = { id: replaceId ?? nextId(), role: "user", content: text, helpLevel };
+    const userMessage: ChatMessage = { id: replaceId ?? nextId(), role: "user", content: text };
     let conversationId = activeId;
     let courseId = active?.courseId ?? settings.courseId;
     try {
@@ -146,7 +144,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         const kept = replaceId ? existing.filter((m) => m.id !== replaceId) : existing;
         return { ...current, [id]: [...kept, userMessage] };
       });
-      const response = await api.sendMessage(id, courseId, text, settings.studentId.trim() || undefined, helpLevel);
+      const response = await api.sendMessage(id, courseId, text, settings.studentId.trim() || undefined);
       setLastTutor({ at: new Date().toISOString(), payload: response });
       setById((current) => ({
         ...current,
@@ -155,7 +153,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           {
             id: nextId(), role: "assistant", content: response.answer, sources: response.sources,
             insufficientContext: response.insufficient_context, guardrail: response.guardrail ?? null, personalization: response.personalization,
-            helpLevel: response.hint?.level,
           },
         ],
       }));
@@ -163,7 +160,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       const failure = error instanceof Error ? error.message : String(error);
       if (!conversationId) {
-        setStartError({ text, message: failure, helpLevel });
+        setStartError({ text, message: failure });
       } else {
         const id = conversationId;
         setById((current) => ({
@@ -177,10 +174,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
   }, [active, activeId, persist, settings.courseId, settings.studentId]);
 
-  const send = useCallback((text: string, helpLevel?: HelpLevel) => run(text, helpLevel), [run]);
+  const send = useCallback((text: string) => run(text), [run]);
   const retry = useCallback(async (messageId: string) => {
     const failed = messages.find((m) => m.id === messageId);
-    if (failed) await run(failed.content, failed.helpLevel, failed.id);
+    if (failed) await run(failed.content, failed.id);
   }, [messages, run]);
 
   const value = useMemo<AppState>(() => ({

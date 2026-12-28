@@ -3,16 +3,42 @@ import { Markdown } from "../components/Markdown";
 import { Sources } from "../components/Sources";
 import { Badge, Button, Card, Empty, ErrorBanner, Spinner, field } from "../components/ui";
 import { splitAnswerNotes } from "../lib/answerNotes";
-import type { GuardrailInfo, HelpLevel } from "../lib/types";
+import { api } from "../lib/api";
+import type { GuardrailInfo } from "../lib/types";
 import { useApp, type ChatMessage } from "../state/AppState";
 
-const EXAMPLES = [
-  "Qu'est-ce que la dérivée seconde et un point d'inflexion ?",
-  "Comment montrer qu'une suite est croissante ?",
-  "Comment résoudre une équation du second degré dans C quand le discriminant est négatif ?",
+/** Shown only when the backend cannot suggest questions: they fit any course. */
+const ANY_COURSE = [
+  "Quelles sont les notions les plus importantes de ce cours ?",
+  "Quelles définitions dois-je connaître dans ce cours ?",
+  "Résume-moi le début de ce cours.",
 ];
 
-const HELP_LABEL: Record<HelpLevel, string> = { 1: "Small hint", 2: "Bigger hint", 3: "Full solution" };
+function SuggestedQuestions({ courseId, onAsk }: { courseId: string; onAsk: (question: string) => void }) {
+  const [loaded, setLoaded] = useState<{ courseId: string; questions: string[] } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api.suggestions(courseId).then(
+      (result) => { if (!cancelled) setLoaded({ courseId, questions: result.questions }); },
+      () => { if (!cancelled) setLoaded({ courseId, questions: ANY_COURSE }); }, // optional: never an error for the student
+    );
+    return () => { cancelled = true; };
+  }, [courseId]);
+  if (loaded?.courseId !== courseId) return <Spinner label="Preparing questions about this course…" />;
+  return (
+    <>
+      {loaded.questions.map((question) => (
+        <button
+          key={question}
+          className="max-w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left text-slate-700 hover:border-brand-500"
+          onClick={() => onAsk(question)}
+        >
+          {question}
+        </button>
+      ))}
+    </>
+  );
+}
 
 const NOTE_TEXT: Record<string, string> = {
   invalid_citation: "Some page references in this answer could not be matched to the course pages that were retrieved.",
@@ -54,14 +80,12 @@ export function GuardrailNotice({ guardrail }: { guardrail?: GuardrailInfo | nul
   );
 }
 
-function AssistantMessage({ message, courseId, onMoreHelp }: {
-  message: ChatMessage; courseId: string; onMoreHelp?: (level: HelpLevel) => void;
-}) {
+function AssistantMessage({ message, courseId }: { message: ChatMessage; courseId: string }) {
   const { body, notes } = splitAnswerNotes(message.content);
   return (
     <Card className="max-w-3xl">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <Badge tone="indigo">{message.helpLevel ? HELP_LABEL[message.helpLevel] : "Generated explanation"}</Badge>
+        <Badge tone="indigo">Generated explanation</Badge>
         {message.personalization?.personalized && (
           <Badge tone="slate">
             Adapted to your level{message.personalization.focus_topic ? ` · ${message.personalization.focus_topic}` : ""}
@@ -69,7 +93,8 @@ function AssistantMessage({ message, courseId, onMoreHelp }: {
           </Badge>
         )}
       </div>
-      <GuardrailNotice guardrail={message.guardrail} />
+      {/* The notes under the answer say the same thing in detail: show one warning, not two. */}
+      {!(notes.length > 0 && message.guardrail?.status === "warning") && <GuardrailNotice guardrail={message.guardrail} />}
       {message.insufficientContext && (
         <div role="note" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="font-medium">Insufficient course context</p>
@@ -77,19 +102,13 @@ function AssistantMessage({ message, courseId, onMoreHelp }: {
         </div>
       )}
       <Markdown>{body}</Markdown>
-      {onMoreHelp && message.helpLevel && message.helpLevel < 3 && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {message.helpLevel === 1 && <Button variant="secondary" onClick={() => onMoreHelp(2)}>Bigger hint</Button>}
-          <Button variant="secondary" onClick={() => onMoreHelp(3)}>Show the full solution</Button>
-        </div>
-      )}
       {notes.length > 0 && (
-        <div role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          <p className="font-medium">Answer check · added by the backend</p>
+        <details role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <summary className="cursor-pointer font-medium">Check the formulas in the book</summary>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {notes.map((note) => <li key={note}>{note.replace(/^note\s*:\s*/i, "")}</li>)}
           </ul>
-        </div>
+        </details>
       )}
       {message.fromHistory ? (
         <p className="mt-3 border-t border-slate-100 pt-2 text-xs text-slate-400">
@@ -110,7 +129,21 @@ export function TutorPage() {
   const [draft, setDraft] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   const hasMessages = app.messages.length > 0;
-  const courseLocked = Boolean(app.active);
+  const courseId = app.active?.courseId ?? app.settings.courseId;
+  const [courses, setCourses] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    api.listCourses().then(
+      (result) => { if (!cancelled) setCourses(result.courses.map((course) => course.course_id)); },
+      () => undefined, // the current course stays selected and usable
+    );
+    return () => { cancelled = true; };
+  }, []);
+  // A conversation belongs to one course, so choosing another course starts a new conversation.
+  const changeCourse = (id: string) => {
+    app.updateSettings({ courseId: id });
+    app.newConversation();
+  };
 
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
@@ -120,7 +153,7 @@ export function TutorPage() {
     const value = text.trim();
     if (!value || app.sending) return;
     setDraft("");
-    await app.send(value, app.settings.hintMode ? 1 : undefined);
+    await app.send(value);
   };
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -134,17 +167,9 @@ export function TutorPage() {
       <header className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-4 py-3">
         <label className="flex items-center gap-2 text-sm text-slate-600">
           Course
-          <input
-            list="course-options"
-            aria-label="Course id"
-            className={`${field} w-36`}
-            value={courseLocked ? app.active!.courseId : app.settings.courseId}
-            disabled={courseLocked}
-            onChange={(event) => app.updateSettings({ courseId: event.target.value.trim() })}
-          />
-          <datalist id="course-options">
-            {app.settings.recentCourses.map((course) => <option key={course} value={course} />)}
-          </datalist>
+          <select className={`${field} w-44`} value={courseId} disabled={app.sending} onChange={(event) => changeCourse(event.target.value)}>
+            {[...new Set([courseId, ...courses])].sort().map((course) => <option key={course} value={course}>{course}</option>)}
+          </select>
         </label>
         {app.active ? (
           <span className="truncate text-xs text-slate-500">Conversation <code>{app.active.id}</code></span>
@@ -162,17 +187,9 @@ export function TutorPage() {
           <ErrorBanner error={app.historyError} />
           {!hasMessages && !app.loadingHistory && (
             <Empty title="Ask your tutor anything from the course">
-              <p>Answers are grounded in the selected course. Course ids are free text because the backend has no course list.</p>
+              <p>Answers are based on the selected course.</p>
               <div className="mt-3 flex flex-col items-center gap-2">
-                {EXAMPLES.map((example) => (
-                  <button
-                    key={example}
-                    className="max-w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left text-slate-700 hover:border-brand-500"
-                    onClick={() => void submit(example)}
-                  >
-                    {example}
-                  </button>
-                ))}
+                <SuggestedQuestions courseId={courseId} onAsk={(question) => void submit(question)} />
               </div>
             </Empty>
           )}
@@ -190,9 +207,7 @@ export function TutorPage() {
               </div>
             ) : (
               <AssistantMessage
-                key={message.id} message={message} courseId={app.active?.courseId ?? app.settings.courseId}
-                onMoreHelp={!app.sending && message.id === app.messages[app.messages.length - 1].id
-                  ? (level) => void app.send(level === 2 ? "Bigger hint" : "Show the full solution", level) : undefined}
+                key={message.id} message={message} courseId={courseId}
               />
             ),
           )}
@@ -204,7 +219,7 @@ export function TutorPage() {
               <div className="w-full max-w-xl">
                 <ErrorBanner
                   error={new Error(app.startError.message)}
-                  onRetry={() => { const { text, helpLevel } = app.startError!; app.dismissStartError(); void app.send(text, helpLevel); }}
+                  onRetry={() => { const text = app.startError!.text; app.dismissStartError(); void app.send(text); }}
                 />
               </div>
             </div>
@@ -218,10 +233,6 @@ export function TutorPage() {
         className="border-t border-slate-200 bg-white px-4 py-3"
         onSubmit={(event) => { event.preventDefault(); void submit(); }}
       >
-        <label className="mx-auto mb-2 flex max-w-3xl items-center gap-2 text-sm text-slate-600">
-          <input type="checkbox" checked={app.settings.hintMode ?? false} onChange={(event) => app.updateSettings({ hintMode: event.target.checked })} />
-          Hint mode: help me find the answer myself
-        </label>
         <div className="mx-auto flex max-w-3xl items-end gap-2">
           <textarea
             aria-label="Your question"

@@ -20,6 +20,8 @@ from pathlib import Path
 
 import uvicorn
 
+from langchain_core.documents import Document
+
 from edumind.api.app import create_app
 from edumind.config import Settings
 from edumind.graph.tutor_graph import TutorGraph
@@ -56,11 +58,13 @@ class ScriptedLLM:
             return json.dumps({"intent": "QUESTION"})
         if "Rewrite the latest" in prompt:
             return json.dumps({"standalone_question": "Dérivée seconde et point d'inflexion ?"})
-        if "NEVER state the final result" in prompt:  # hint mode
-            bigger = "ONE bigger hint" in prompt
-            return json.dumps({"answer": "Calcule d'abord $f'(x)$, puis dérive encore une fois (p. 44)." if bigger
-                               else "Quelle définition du cours relie $f'$ et $f''$ (p. 44) ?",
-                               "insufficient_context": False, "cited_pages": [44], "final_answer": "$f''(x) = -6x - 6$"})
+        if "without giving the answer" in prompt:  # quiz hint
+            return json.dumps({"hint": "Pose l'équation $f''(x) = 0$, puis étudie le signe de part et d'autre." if "ONE bigger hint" in prompt
+                               else "Que doit faire $f''$ en un point d'inflexion ?"})
+        if "would ask a tutor" in prompt:  # suggested questions
+            return json.dumps({"questions": ["Comment se charge un condensateur ?", "Qu'est-ce que la demi-vie d'un noyau ?",
+                                             "Comment décrire une onde progressive ?"] if "condensateur" in prompt else
+                               ["À quoi sert la dérivée seconde ?", "Comment étudier les variations d'une fonction ?", "Qu'est-ce qu'une limite ?"]})
         if "Return only JSON with this shape" in prompt:  # math tutor prompt
             return json.dumps({"answer": "La **dérivée seconde** de $f$ est $f''(x) = (f'(x))'$. Un point d'inflexion "
                                          "est un point où $(C_f)$ traverse sa tangente (p. 44). Voir aussi la page 99.\n\n$$f''(x) = -6x - 6$$",
@@ -112,12 +116,20 @@ class StubStore:
     """Lists the math book so that its pages can be opened (the real PDF when it is on this machine)."""
 
     def list_courses(self):
-        return [{"course_id": "math", "files": [MATH_FILE], "chunks": 3, "pages": 3}]
+        return [{"course_id": "math", "files": [MATH_FILE], "chunks": 3, "pages": 3},
+                {"course_id": "physique", "files": ["physique.pdf"], "chunks": 3, "pages": 3}]
+
+    def has_course(self, course_id):
+        return course_id in ("math", "physique")
+
+    def get_documents(self, course_id):
+        topics = ["condensateur", "noyau", "onde"] if course_id == "physique" else ["dérivée", "limite", "suite"]
+        return [Document(page_content=f"Le cours définit : {topic}. " * 8, metadata={"chapter_title": topic}) for topic in topics]
 
 
 def build_app(directory: Path):
     tutor = TutorGraph(StubRetriever(), ScriptedLLM(), directory / "conversations.sqlite")
-    return create_app(settings=Settings(quiz_database_path=directory / "learning.sqlite"), tutor=tutor, knowledge_base=StubStore())
+    return create_app(settings=Settings(quiz_database_path=directory / "learning.sqlite", chroma_persist_directory=directory), tutor=tutor, knowledge_base=StubStore())
 
 
 def main() -> None:

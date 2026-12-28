@@ -31,7 +31,3 @@ class TutorState(TypedDict, total=False):
     retry_count: int
     guard_retry: bool
     guard_feedback: str
-    help_level: int                # hint mode for this turn: 0 off, 1 small hint, 2 bigger hint, 3 full solution
-    help_question: str             # the exercise the current hints are about
-    help_hints: list[str]          # hints already given for it
-    hint: dict[str, Any] | None    # {"level": n} returned to the client

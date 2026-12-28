@@ -10,44 +10,79 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); callLog.clear(); 
 
 const FILE = "math_bac technique_book.pdf";
 const created = { method: "POST", match: /\/conversations$/, body: { conversation_id: "c1", course_id: "math" } };
-const reply = (answer: string, level?: number) => ({
-  body: { conversation_id: "c1", answer, sources: [], insufficient_context: false, personalization: null, hint: level ? { level } : null },
+const reply = (answer: string) => ({
+  body: { conversation_id: "c1", answer, sources: [], insufficient_context: false, personalization: null },
 });
 
-describe("hint mode", () => {
-  it("goes from a small hint to a bigger hint to the full solution of the same exercise", async () => {
+describe("choosing a course in the tutor", () => {
+  it("lists the courses, suggests questions about the selected one and starts a new conversation on a change", async () => {
     const user = userEvent.setup();
-    const replies = [reply("Indice un", 1), reply("Indice deux", 2), reply("Solution", 3)];
-    const { calls } = mockFetch([created, { method: "POST", match: /messages$/, handler: () => replies.shift()! }]);
+    const { calls } = mockFetch([
+      { method: "GET", match: /\/courses$/, body: { courses: [{ course_id: "math" }, { course_id: "physique" }] } },
+      { method: "GET", match: /\/courses\/math\/suggestions$/, body: { course_id: "math", questions: ["Qu'est-ce qu'une limite ?"] } },
+      { method: "GET", match: /\/courses\/physique\/suggestions$/, body: { course_id: "physique", questions: ["Comment se charge un condensateur ?"] } },
+      { method: "POST", match: /\/conversations$/, handler: () => ({ body: { conversation_id: `c${calls.length}`, course_id: (calls.at(-1)!.body as { course_id: string }).course_id } }) },
+      { method: "POST", match: /messages$/, ...reply("Réponse.") },
+    ]);
     render(<App />);
-    await user.click(screen.getByRole("checkbox", { name: /Hint mode/ }));
-    await user.type(screen.getByLabelText("Your question"), "Exercice 1");
-    await user.click(screen.getByRole("button", { name: "Send" }));
-    expect(await screen.findByText("Small hint")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Bigger hint" }));
-    expect(await screen.findByText("Indice deux")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Show the full solution" })).toHaveLength(1); // only on the last answer
-    await user.click(screen.getByRole("button", { name: "Show the full solution" }));
-    expect(await screen.findByText("Full solution")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /hint|full solution/i })).toBeNull();
-    expect(calls.slice(1).map((c) => (c.body as { help_level: number }).help_level)).toEqual([1, 2, 3]);
+    await user.click(await screen.findByRole("button", { name: "Qu'est-ce qu'une limite ?" }));
+    await screen.findByText("Réponse.");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Course" }), "physique");
+    expect(screen.queryByText("Réponse.")).toBeNull();
+    expect(screen.queryByText("Qu'est-ce qu'une limite ?")).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Comment se charge un condensateur ?" }));
+    await screen.findByText("Réponse.");
+    const sent = calls.filter((c) => c.method === "POST").map((c) => (c.body as { course_id: string }).course_id);
+    expect(sent).toEqual(["math", "math", "physique", "physique"]);
+    expect(calls.every((c) => !(c.body as { help_level?: number } | undefined)?.help_level)).toBe(true);
+    expect(screen.queryByText(/hint/i)).toBeNull();
   });
 
-  it("is off by default, and Retry after an error keeps the hint level", async () => {
-    const user = userEvent.setup();
-    const replies = [{ status: 502, body: { detail: "HTTP 429" } }, reply("Indice", 1), reply("Réponse")];
-    const { calls } = mockFetch([created, { method: "POST", match: /messages$/, handler: () => replies.shift()! }]);
+  it("falls back to questions that fit any course", async () => {
+    mockFetch([]);
     render(<App />);
-    const toggle = screen.getByRole("checkbox", { name: /Hint mode/ });
-    expect(toggle).not.toBeChecked();
-    await user.click(toggle);
-    await user.type(screen.getByLabelText("Your question"), "Exercice{Enter}");
-    await user.click(await screen.findByRole("button", { name: "Retry" }));
-    await screen.findByText("Indice");
-    await user.click(toggle);
-    await user.type(screen.getByLabelText("Your question"), "Question{Enter}");
-    await screen.findByText("Réponse");
-    expect(calls.slice(1).map((c) => (c.body as { help_level?: number }).help_level)).toEqual([1, 1, undefined]);
+    expect(await screen.findByRole("button", { name: /notions les plus importantes/ })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("quiz hints", () => {
+  const quiz = (extra = {}) => ({
+    id: "q1", title: "Quiz", course_id: "math", topic: null, difficulty: "easy", status: "pending",
+    questions: [{ id: "a", question_text: "Énoncé", question_type: "mcq", topic: "t", difficulty: "easy", options: ["Un", "Deux"], source_filename: FILE, source_page: 44, ...extra }],
+  });
+  const routes = [
+    { method: "GET", match: /\/quizzes\?/, body: [{ id: "q1", title: "Quiz", course_id: "math", status: "pending", created_at: "2026-12-28T10:00:00" }] },
+  ];
+
+  it("gives two hints on request, then no more", async () => {
+    const user = userEvent.setup();
+    const replies = [{ status: 502, body: { detail: "HTTP 429" } }, { body: { question_id: "a", hints: ["Indice un"], remaining: 1 } },
+      { body: { question_id: "a", hints: ["Indice un", "Indice deux"], remaining: 0 } }];
+    const { calls } = mockFetch([...routes, { method: "GET", match: /\/quizzes\/q1\?/, body: quiz() },
+      { method: "POST", match: /\/quizzes\/q1\/questions\/a\/hint$/, handler: () => replies.shift()! }]);
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Quiz Center" }));
+    await user.click(await screen.findByRole("button", { name: /pending/ }));
+    await user.click(await screen.findByRole("button", { name: "Give me a hint" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 429");
+    await user.click(screen.getByRole("button", { name: "Give me a hint" }));
+    expect(await screen.findByText("Indice un")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Another hint" }));
+    expect(await screen.findByText("Indice deux")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /hint/i })).toBeNull();
+    expect(calls.at(-1)?.body).toEqual({ student_id: "student-1" });
+  });
+
+  it("shows the hints already used when the quiz is reopened", async () => {
+    const user = userEvent.setup();
+    mockFetch([...routes, { method: "GET", match: /\/quizzes\/q1\?/, body: quiz({ hints: ["Indice un"] }) }]);
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Quiz Center" }));
+    await user.click(await screen.findByRole("button", { name: /pending/ }));
+    expect(await screen.findByText("Indice un")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Another hint" })).toBeInTheDocument();
   });
 });
 
@@ -104,6 +139,7 @@ describe("book page viewer", () => {
       const url = String(input);
       if (url.endsWith("/conversations")) return Response.json(created.body);
       if (url.endsWith("/messages")) return Response.json({ ...reply("Voir le livre.").body, sources: [{ filename: FILE, page_number: 44, relevant_excerpt: "x" }] });
+      if (!url.includes("/pages/")) return Response.json({ detail: "none" }, { status: 404 });
       urls.push(url);
       return respond(url);
     }));

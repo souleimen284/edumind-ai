@@ -9,7 +9,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from edumind.math.compare import compare_answers
-from edumind.rag.jsonutil import loads_lenient
+from edumind.rag.jsonutil import loads_lenient, repair_latex
 from edumind.guardrails import GuardrailConfig, QuizValidationError, validate_quiz, wrap_untrusted_context
 from edumind.math.quiz import QUIZ_RULES
 from edumind.math.tutoring import build_math_context, is_math_results
@@ -22,6 +22,7 @@ from .analytics import (
     DIFFICULTY_GUIDE, MasteryPolicy, assess_topic, difficulty_for_level,
     difficulty_for_score, estimate_mastery,
 )
+from .hints import HintService
 from .mistakes import MistakeService
 from .models import Quiz, QuizQuestion, Student, StudentAnswer, TopicProgress
 from .profile import ProfileService
@@ -88,6 +89,7 @@ class QuizService:
         self.profiles = ProfileService(session_factory, self.mastery_policy)
         self.recommender = RecommendationService(self.profiles, retriever)
         self.mistakes = MistakeService(session_factory, self._evaluate)
+        self.hints = HintService(session_factory, llm)
 
     def _ensure_student(self, session, student_id: str) -> None:
         if session.get(Student, student_id) is None:
@@ -207,7 +209,10 @@ class QuizService:
             quiz = session.get(Quiz, quiz_id)
             if quiz is None or quiz.student_id != student_id:
                 raise LookupError("Quiz not found")
-            return self.public_quiz(quiz)
+            public, hints = self.public_quiz(quiz), self.hints.given(session, quiz_id)
+            for question in public["questions"]:
+                question["hints"] = hints.get(question["id"], [])
+            return public
 
     def submit(self, quiz_id: str, student_id: str, answers: dict[str, str]) -> dict:
         with self.session_factory.begin() as session:
@@ -277,7 +282,7 @@ class QuizService:
                         self.llm.generate(short_answer_prompt(question, submitted, note))))
                 except Exception as error:
                     raise RuntimeError("LLM returned an invalid answer evaluation") from error
-                score, feedback, missing = grade.score, grade.feedback, grade.missing_concepts
+                score, feedback, missing = grade.score, repair_latex(grade.feedback), grade.missing_concepts
         return {
             "score": float(score),
             "max_score": MAX_QUESTION_SCORE,

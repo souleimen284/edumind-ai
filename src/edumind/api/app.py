@@ -14,6 +14,7 @@ from edumind.guardrails import monitor
 
 from .courses import create_courses_router
 from .pages import create_pages_router
+from .suggestions import create_suggestions_router
 from edumind.retrieval.bm25_retriever import BM25Retriever
 from edumind.retrieval.dense_retriever import DenseRetriever
 from edumind.retrieval.hybrid_retriever import HybridRetriever
@@ -63,6 +64,7 @@ def create_app(
     if knowledge_base is not None:
         app.include_router(create_courses_router(knowledge_base, settings))
         app.include_router(create_pages_router(knowledge_base, settings))
+        app.include_router(create_suggestions_router(knowledge_base, settings, tutor.llm))
 
     @app.get("/system/guardrails", tags=["system"])
     def guardrail_stats() -> dict:

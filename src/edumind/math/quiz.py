@@ -25,8 +25,9 @@ from .compare import compare_answers
 MIN_EXPLANATION_CHARACTERS = 20
 
 QUIZ_RULES = """Math quiz rules:
+- Ask about the subject of the course itself (mathematics, physics...), as shown by the passages.
 - Every question must be solvable from the course context alone and have ONE exact answer.
-- Write all mathematical notation in LaTeX between $...$ (for example $f'(x)=2x$) and keep it consistent with the course.
+- Write all mathematical notation in LaTeX between $...$ (for example $f'(x)=2x$) and keep it consistent with the course. Inside JSON every backslash is doubled ("$\\\\frac{a}{b}$").
 - Prefer questions based on definitions, theorems, properties and worked methods. Never base a computation on a passage with a WARNING.
 - expected_answer is the final result only (an expression, a number or a short statement). The explanation must show the solution step by step and name the rule or theorem used.
 - For multiple choice, options must be distinct and not equivalent to each other; correct_option must be one of them verbatim.
@@ -87,7 +88,7 @@ def solver_prompt(questions) -> str:
             entry["options"] = q.options
         items.append(entry)
     return (
-        "Solve each of the following math questions independently. Work it out; do not guess.\n"
+        "Solve each of the following school questions independently. Work it out; do not guess.\n"
         "For a multiple-choice question answer with the exact text of the chosen option; for true_false "
         "answer true or false; otherwise give only the final answer.\n"
         'Return only JSON: {"answers": [{"index": 1, "answer": "string"}]}\n'

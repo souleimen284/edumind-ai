@@ -1,5 +1,5 @@
 import type {
-  GenerateQuizRequest, HelpLevel, HistoryResponse, MistakeNotebook, Profile, Quiz, QuizListItem, QuizResult,
+  GenerateQuizRequest, HistoryResponse, MistakeNotebook, Profile, Quiz, QuizHints, QuizListItem, QuizResult,
   Recommendation, RetryResult, TutorResponse,
 } from "./types";
 import { callLog } from "./callLog";
@@ -129,6 +129,9 @@ export const api = {
       query: { course_id: courseId, filename: file.name, chunking_profile: profile, append: append ? "true" : undefined },
     }),
   courseJob: (jobId: string) => request<IngestJob>("GET", `/courses/jobs/${encodeURIComponent(jobId)}`),
+  /** Example questions about one course. The first call for a course may ask the language model. */
+  suggestions: (courseId: string) =>
+    request<{ course_id: string; questions: string[] }>("GET", `/courses/${encodeURIComponent(courseId)}/suggestions`, { timeoutMs: LLM }),
   /** One page of the course PDF, as an image. */
   coursePage: (courseId: string, filename: string, page: number) =>
     request<{ image: Blob; pageCount: number | null }>("GET", `/courses/${encodeURIComponent(courseId)}/pages/${page}`, {
@@ -139,9 +142,9 @@ export const api = {
     request<{ conversation_id: string; course_id: string }>("POST", "/conversations", {
       body: { course_id: courseId },
     }),
-  sendMessage: (conversationId: string, courseId: string, message: string, studentId?: string, helpLevel?: HelpLevel) =>
+  sendMessage: (conversationId: string, courseId: string, message: string, studentId?: string) =>
     request<TutorResponse>("POST", `/conversations/${encodeURIComponent(conversationId)}/messages`, {
-      body: { course_id: courseId, message, ...(studentId ? { student_id: studentId } : {}), ...(helpLevel ? { help_level: helpLevel } : {}) },
+      body: { course_id: courseId, message, ...(studentId ? { student_id: studentId } : {}) },
       timeoutMs: LLM,
     }),
   history: (conversationId: string) =>
@@ -152,6 +155,11 @@ export const api = {
     request<Quiz>("POST", "/quizzes/generate", { body, timeoutMs: QUIZ_GENERATION }),
   getQuiz: (quizId: string, studentId: string) =>
     request<Quiz>("GET", `/quizzes/${encodeURIComponent(quizId)}`, { query: { student_id: studentId } }),
+  /** The next hint for a question (all hints so far are returned). */
+  quizHint: (quizId: string, questionId: string, studentId: string) =>
+    request<QuizHints>("POST", `/quizzes/${encodeURIComponent(quizId)}/questions/${encodeURIComponent(questionId)}/hint`, {
+      body: { student_id: studentId }, timeoutMs: LLM,
+    }),
   submitQuiz: (quizId: string, studentId: string, answers: Record<string, string>) =>
     request<QuizResult>("POST", `/quizzes/${encodeURIComponent(quizId)}/submit`, {
       body: { student_id: studentId, answers },

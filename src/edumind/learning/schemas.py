@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from edumind.rag.jsonutil import repair_latex
+
 from .topics import normalize_true_false
 
 
@@ -22,7 +24,9 @@ _TYPE_ALIASES = {
 def _text(value: Any) -> Any:
     if isinstance(value, bool):
         return "true" if value else "false"
-    return str(value) if isinstance(value, (int, float)) else value
+    if isinstance(value, (int, float)):
+        return str(value)
+    return repair_latex(value) if isinstance(value, str) else value
 
 
 def _loose(text: Any) -> str:
@@ -52,7 +56,7 @@ def _tidy_question(data: dict) -> dict:
     if isinstance(options, dict):
         options = list(options.values())
     data["options"] = [_text(option) for option in options] if isinstance(options, list) else options
-    for key in ("expected_answer", "correct_option"):
+    for key in ("question_text", "explanation", "expected_answer", "correct_option"):
         data[key] = _text(data.get(key))
     page = data.get("source_page")
     if isinstance(page, str) and (number := re.fullmatch(r"\s*(?:p\.?|page)?\s*(\d+)\s*", page, re.I)):
@@ -157,6 +161,10 @@ class QuizGenerateRequest(BaseModel):
 
 class MistakeRetryRequest(BaseModel):
     answer: str = Field(min_length=1, max_length=4000)
+
+
+class QuizHintRequest(BaseModel):
+    student_id: str = Field(min_length=1)
 
 
 class QuizAnswerRequest(BaseModel):

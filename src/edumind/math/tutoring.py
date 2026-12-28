@@ -31,7 +31,7 @@ KIND_LABELS = {
     "example": "Exemple résolu",
     "exercise": "Exercice (statement only, no solution unless shown)",
     "text": "Course text",
-    "heading": "Section title",
+    "heading": "Course text",
 }
 _UNRELIABLE = {"uncertain": "formulas on this passage are uncertain (extracted without verification)",
                "requires_vision": "formulas on this passage could not be extracted reliably"}
@@ -74,28 +74,39 @@ def build_math_context(results: list[RetrievalResult], max_characters: int = 120
     return "\n\n".join(sections)
 
 
+ANSWER_QUALITY = """Answer quality:
+- Start with the direct answer in one or two sentences, then explain it.
+- Match the length to the question: a definition is short, a method has numbered steps, an exercise is solved completely.
+- For an exercise, show each step with its reason, check the result, and end with it on its own line in bold.
+- For a notion, add one short concrete example when it helps. Explain symbols and technical words a student may not know.
+- Use simple sentences and Markdown (short paragraphs, numbered steps, **bold** for key terms). Do not repeat yourself.
+- Talk about "the course", never about "passages", "context" or "excerpts".
+"""
+
+
 def math_tutor_prompt(intent: str, question: str, context: str, adaptation: str | None = None) -> str:
     student_block = (
         f"Student profile and teaching adaptation:\n{adaptation}\n"
         "Adapt depth, tone and examples to this student, but never change a mathematical statement "
         "that the course context supports.\n" if adaptation else ""
     )
-    return f"""You are a careful mathematics tutor for a French Bac technique course. Answer in the language of the question.
+    return f"""You are an excellent, patient tutor for a high-school (Bac) science course: mathematics, physics or another subject, as shown by the passages. Answer in the language of the question.
 Intent: {intent}
 Question: {question}
 Course context (each passage is labelled with its page and its type):
 {wrap_untrusted_context(context or "[No relevant course context.]")}
 {student_block}Rules:
-- Use ONLY the course context for definitions, theorems and formulas. Never invent a formula, a property or a page number.
-- Keep mathematical notation exactly as in the context; write your own formulas in LaTeX between $...$.
-- Say which kind of result you rely on (definition, theorem/property, formula, method, or an activity/example) and cite its page, e.g. "(p. 148)".
-- Explain step by step: state the formula, name every variable and its domain, state the assumptions (for example "f continuous on [a,b]"), then apply it.
+- Base the answer on the course context first. Never invent a property or a page number.
+- When you use a result from the course, cite its page once, e.g. "(p. 148)".
+- If the context lacks a standard result of this school level that the question needs (a usual derivative, a basic law), you may use it: say clearly that it is general knowledge not found in the pages consulted, and give no page for it.
+- Explain step by step: state the formula, name the variables with their units or domain and the conditions of use, then apply it.
+- Write every formula in LaTeX between $...$. Inside JSON every backslash is doubled, e.g. "$\\\\Delta = b^2-4ac$", "$\\\\sqrt{{x}}$".
 - A passage typed "Activité" or "Exercice" is not a stated result; do not present it as a theorem.
 - A passage with a WARNING has unreliable formulas: do not rely on its formulas, and tell the student to check the page.
 - If the question is not about this course, do not answer it from general knowledge: set insufficient_context to true and say so.
-- If the context does not contain the needed formula or statement, set insufficient_context to true and say exactly what is missing instead of guessing.
-Return only JSON with this shape:
-{{"answer": "clear step-by-step answer with page citations", "insufficient_context": true or false, "cited_pages": [page numbers you relied on]}}
+- If the question depends on something specific to this course that the context does not contain (its data, a figure, an exercise statement), set insufficient_context to true and say exactly what is missing instead of guessing.
+{ANSWER_QUALITY}Return only JSON with this shape:
+{{"answer": "the answer for the student", "insufficient_context": true or false, "cited_pages": [page numbers you relied on]}}
 """
 
 
@@ -112,6 +123,7 @@ class MathChecks:
 
 _FORMULA = re.compile(r"\$\$(.+?)\$\$|\$(.+?)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]", re.S)
 _MIN_FORMULA_CHARACTERS = 5
+_RELATION = re.compile(r"[=<>≤≥≈]|\\(?:leq?|geq?|neq?|approx|equiv|Leftrightarrow|Rightarrow)\b")
 
 
 def _squash(text: str) -> str:
@@ -144,7 +156,9 @@ def check_math_answer(
     checks.unsupported_citations.sort()
     haystack = _squash(" ".join(result.text for result in results) + " " + question)
     checks.formulas_not_in_context = [
-        formula for formula in extract_formulas(answer) if _squash(formula) not in haystack
+        formula for formula in extract_formulas(answer)
+        # Only statements can be wrong: naming a point or a function ("$(C_f)$") is not a claim.
+        if _RELATION.search(formula) and _squash(formula) not in haystack
     ]
     # A reply that only says "the course does not cover this" relies on no page, so it gets no page warning.
     relied = set(cited_pages) or (set() if insufficient_context else retrieved)

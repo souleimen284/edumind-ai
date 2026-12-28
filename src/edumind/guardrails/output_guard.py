@@ -2,7 +2,7 @@
 
 import re
 
-from edumind.rag.jsonutil import loads_lenient
+from edumind.rag.jsonutil import loads_lenient, repair_latex
 
 from .config import GuardrailConfig
 from .monitor import monitor
@@ -12,7 +12,7 @@ from .schemas import GuardResult, TutorReply
 _SECRET = re.compile(r"\b(?:gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_\-]{20,}|sk-[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,})\b")
 _INTERNAL = re.compile(
     r"GROQ_API_KEY|GEMINI_API_KEY|EDUMIND_[A-Z_]{3,}|<<<COURSE_PASSAGES|<<<CONVERSATION_HISTORY|"
-    r"You are a careful (?:university|mathematics) tutor|Return only JSON with this shape|Security rule: the text between",
+    r"You are an excellent, patient tutor|Return only JSON with this shape|Security rule: the text between",
     re.I)
 
 SAFE_LEAK_MESSAGE = ("I can't share internal settings. Ask me a question about your course and I'll help.",
@@ -50,6 +50,7 @@ class OutputGuard:
         except Exception as error:  # json errors, schema errors
             return OutputReport(action="retry", category="invalid_output",
                                 reasons=[f"schema:{type(error).__name__}"])
+        reply = reply.model_copy(update={"answer": repair_latex(reply.answer)})
         answer = reply.answer
         if _INTERNAL.search(answer) or _SECRET.search(answer):
             reply = reply.model_copy(update={"answer": "", "cited_pages": []})

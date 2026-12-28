@@ -33,17 +33,21 @@ browser ── /api/* ──> Vite dev/preview proxy ──> FastAPI (src/edumin
 | `GET /courses` | list indexed courses (id, passages, files, pages) |
 | `POST /courses?course_id=&filename=&chunking_profile=&append=` | add a course: the PDF is the raw request body (`Content-Type: application/pdf`); answers 202 with a job, indexing runs in the background. 400 bad id/not a PDF, 409 course exists (needs `append=true`), 413 over `EDUMIND_MAX_UPLOAD_MB` (default 100) |
 | `GET /courses/{id}/pages/{n}?filename=` | one page of the course PDF as a PNG (`X-Page-Count` header). Only files indexed in that course, found in `data/uploads/<course>/` or `data/sample_courses/`; 404 otherwise |
+| `GET /courses/{id}/suggestions` | three example questions about the course |
+| `POST /quizzes/{id}/questions/{question_id}/hint` | next hint (`{"student_id"}` → `hints`, `remaining`); 409 once submitted, 502 model failure |
 | `GET /students/{id}/mistakes?course_id=` | mistake notebook: every wrong quiz answer, with the correct answer, explanation and retry state |
 | `POST /students/{id}/mistakes/{question_id}/retry` | grade a new try (`{"answer"}`), same grader as quizzes; 404 not a mistake of this student, 502 model failure |
 | `GET /courses/jobs/{id}` | indexing progress: `queued`/`running`/`done`/`failed`, message, pages, passages added |
 | `GET /openapi.json` | reachability check in the Developer panel (the backend has no health endpoint) |
 
-## Hint mode, mistake notebook, book pages
+## Quiz hints, course selector, mistake notebook, book pages
 
-- **Hint mode** (checkbox in the Tutor). The message carries `help_level`: 1 small hint, 2 bigger hint, 3 full solution. The
-  graph keeps the exercise and earlier hints per conversation, and the reply returns `hint: {level}`. The model gives its final
-  answer in a private field; a hint that contains it is regenerated once, then withheld (`graph/hints.py`). This catches the
-  literal result, not a paraphrase of it. One model call per step, two when a hint is regenerated.
+- **Quiz hints** (Quiz Center, "Give me a hint"). Two per question, before the quiz is submitted. The backend knows the right
+  answer and checks every hint against it; a hint that reveals it is rewritten once, then replaced by the page to read
+  (`learning/hints.py`). Hints are saved (`quiz_hints`, created automatically) and do not change the score or mastery.
+- **Course selector and suggested questions** (Tutor). Choosing another course starts a new conversation. Suggestions are written
+  by the model from passages of that course, once, then read from `suggestions.json` next to the index until the course changes;
+  without the model, chapter titles are used (`api/suggestions.py`).
 - **Mistake notebook** (Mistakes tab). Retries are stored in their own table (`mistake_reviews`, created automatically) and never
   change quiz results, progress or mastery. A mistake is "fixed" when the latest try is correct.
 - **Book pages.** "Open page N in the book" renders the real PDF page, so formulas that were extracted badly can be read.

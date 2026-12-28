@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, HTTPException
 
-from edumind.learning.schemas import MistakeRetryRequest, QuizAnswerRequest, QuizGenerateRequest
+from edumind.learning.schemas import MistakeRetryRequest, QuizAnswerRequest, QuizGenerateRequest, QuizHintRequest
 
 
 def create_quiz_router(service) -> APIRouter:
@@ -30,6 +30,17 @@ def create_quiz_router(service) -> APIRouter:
             raise HTTPException(status_code=404, detail=str(error)) from error
         except (ValueError, RuntimeError) as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @router.post("/quizzes/{quiz_id}/questions/{question_id}/hint")
+    def quiz_hint(quiz_id: str, question_id: str, request: QuizHintRequest):
+        try:
+            return service.hints.next_hint(quiz_id, request.student_id, question_id)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except RuntimeError as error:  # the language model could not be reached
+            raise HTTPException(status_code=502, detail=str(error)) from error
 
     @router.get("/quizzes/{quiz_id}/results")
     def get_results(quiz_id: str, student_id: str):

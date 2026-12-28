@@ -28,14 +28,15 @@ describe("AI Tutor", () => {
     await user.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Generated explanation")).toBeInTheDocument();
     expect(container.querySelectorAll(".katex").length).toBeGreaterThan(0);
-    expect(screen.getByText("Answer check · added by the backend")).toBeInTheDocument();
+    expect(screen.getByText("Check the formulas in the book")).toBeInTheDocument();
     expect(screen.getByText(/page 44 is marked as uncertain/)).toBeInTheDocument();
     expect(screen.getByText("Page 44")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Page 44/ }));
     expect(screen.getByText(/Soit f une fonction dérivable/)).toBeInTheDocument();
     expect(screen.getAllByText("Qu'est-ce que la dérivée seconde ?")).toHaveLength(1);
-    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["POST /api/conversations", "POST /api/conversations/c1/messages"]);
-    expect(calls[1].body).toMatchObject({ course_id: "math", message: "Qu'est-ce que la dérivée seconde ?", student_id: "student-1" });
+    const sent = calls.filter((c) => c.method === "POST");
+    expect(sent.map((c) => c.url)).toEqual(["/api/conversations", "/api/conversations/c1/messages"]);
+    expect(sent[1].body).toMatchObject({ course_id: "math", message: "Qu'est-ce que la dérivée seconde ?", student_id: "student-1" });
   });
 
   it("supports follow-up questions in the same conversation (one conversation created)", async () => {

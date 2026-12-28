@@ -82,6 +82,18 @@ class MistakeReview(Base):
     reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class QuizHint(Base):
+    """A hint shown for a question before the quiz was submitted."""
+
+    __tablename__ = "quiz_hints"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    quiz_question_id: Mapped[str] = mapped_column(ForeignKey("quiz_questions.id"), index=True)
+    level: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    __table_args__ = (UniqueConstraint("quiz_question_id", "level"),)
+
+
 class TopicProgress(Base):
     __tablename__ = "topic_progress"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

@@ -36,7 +36,7 @@ def test_context_labels_kind_page_and_warns_on_unreliable_formulas():
 
 def test_prompt_requires_grounding_steps_citations_and_honest_refusal():
     prompt = math_tutor_prompt("QUESTION", "Que vaut (uv)' ?", "ctx", "be gentle")
-    for expected in ("Use ONLY the course context", "step by step", "cite its page",
+    for expected in ("Base the answer on the course context", "step by step", "cite its page",
                      "insufficient_context to true", "Activité", "WARNING", "be gentle",
                      "Return only JSON with this shape", "cited_pages"):
         assert expected in prompt
@@ -112,7 +112,7 @@ def test_graph_uses_math_prompt_and_appends_honest_notes(tmp_path):
         {"answer": "Voir (p. 140): $(uv)'=u'v+uv'$ puis page 77.", "insufficient_context": False,
          "cited_pages": [140]},
     )
-    assert "French Bac technique" in llm.prompts[0]
+    assert "high-school (Bac) science course" in llm.prompts[0]
     assert "type: Propriété" in llm.prompts[0]
     assert "page(s) 77" in state["answer"]
     assert state["insufficient_context"] is False
@@ -134,7 +134,7 @@ def test_graph_non_math_course_keeps_original_prompt(tmp_path):
         tmp_path, [result("Some text", 2, profile="default")],
         {"answer": "Plain answer.", "insufficient_context": False},
     )
-    assert "careful university tutor" in llm.prompts[0]
+    assert "using only the supplied course context" in llm.prompts[0]
     assert state["answer"] == "Plain answer."
 
 

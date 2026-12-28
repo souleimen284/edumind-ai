@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Markdown } from "../components/Markdown";
 import { PageLink } from "../components/PageViewer";
 import { Badge, Button, Card, Empty, ErrorBanner, Spinner, field } from "../components/ui";
@@ -8,11 +8,49 @@ import { useApp } from "../state/AppState";
 
 const TYPE_LABELS: Record<QuestionType, string> = { mcq: "Multiple choice", true_false: "True / False", short_answer: "Short answer" };
 
+/** Up to two hints for a question that is still open. They never contain the answer and do not change the score. */
+function QuestionHints({ quizId, question, studentId, disabled }: { quizId: string; question: QuizQuestion; studentId: string; disabled: boolean }) {
+  const [hints, setHints] = useState<string[]>(question.hints ?? []);
+  const [remaining, setRemaining] = useState(2 - (question.hints?.length ?? 0));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  const ask = async () => {
+    setBusy(true); setError(null);
+    try {
+      const result = await api.quizHint(quizId, question.id, studentId);
+      setHints(result.hints);
+      setRemaining(result.remaining);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-2">
+      {hints.map((hint, index) => (
+        <div key={index} role="status" className="rounded-lg border border-brand-100 bg-brand-50 p-3 text-sm">
+          <p className="mb-1 text-xs font-semibold text-brand-700">Hint {index + 1}</p>
+          <Markdown>{hint}</Markdown>
+        </div>
+      ))}
+      <ErrorBanner error={error} />
+      {remaining > 0 && (
+        <Button variant="secondary" disabled={busy || disabled} onClick={() => void ask()}>
+          {busy ? "Writing a hint…" : hints.length ? "Another hint" : "Give me a hint"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function QuestionCard({
-  index, question, courseId, answer, onAnswer, evaluation, disabled,
+  index, question, courseId, answer, onAnswer, evaluation, disabled, hints,
 }: {
   index: number; question: QuizQuestion; courseId: string; answer: string; onAnswer: (value: string) => void;
-  evaluation?: QuizResult["evaluations"][number]; disabled: boolean;
+  evaluation?: QuizResult["evaluations"][number]; disabled: boolean; hints?: ReactNode;
 }) {
   const choices = question.question_type === "true_false" ? ["true", "false"] : question.options;
   return (
@@ -57,6 +95,7 @@ function QuestionCard({
           ))}
         </fieldset>
       )}
+      {hints}
       {evaluation && (
         <div className={`mt-3 rounded-lg border p-3 text-sm ${evaluation.is_correct ? "border-emerald-200 bg-emerald-50" : "border-red-200 bg-red-50"}`}>
           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Feedback from the backend grader</p>
@@ -257,6 +296,7 @@ export function QuizPage({ openId, onOpened }: { openId?: string | null; onOpene
                 key={question.id} index={index} question={question} courseId={quiz.course_id} answer={answers[question.id] ?? ""}
                 onAnswer={(value) => setAnswers((current) => ({ ...current, [question.id]: value }))}
                 evaluation={evaluations.get(question.id)} disabled={completed || busy !== null}
+                hints={!completed && <QuestionHints quizId={quiz.id} question={question} studentId={settings.studentId.trim()} disabled={busy !== null} />}
               />
             ))}
             {!completed && (

@@ -43,12 +43,7 @@ export interface TutorResponse {
   personalization: Personalization | null;
   /** Absent on older backends. */
   guardrail?: GuardrailInfo | null;
-  /** Hint mode only: how much help was given for the current exercise. */
-  hint?: { level: HelpLevel } | null;
 }
-
-/** 1 small hint, 2 bigger hint, 3 full solution. */
-export type HelpLevel = 1 | 2 | 3;
 
 export interface HistoryResponse {
   conversation_id: string;
@@ -67,6 +62,14 @@ export interface QuizQuestion {
   options: string[];
   source_filename: string;
   source_page: number;
+  /** Hints already shown for this question, when a quiz is reopened. */
+  hints?: string[];
+}
+
+export interface QuizHints {
+  question_id: string;
+  hints: string[];
+  remaining: number;
 }
 
 export interface MathValidation {

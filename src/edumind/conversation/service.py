@@ -15,10 +15,9 @@ class ConversationService:
         return str(uuid4())
 
     def send(
-        self, conversation_id: str, course_id: str, message: str, student_id: str | None = None,
-        help_level: int = 0,
+        self, conversation_id: str, course_id: str, message: str, student_id: str | None = None
     ) -> dict:
-        return self.tutor.invoke(message, course_id, conversation_id, student_id, help_level)
+        return self.tutor.invoke(message, course_id, conversation_id, student_id)
 
     def history(self, conversation_id: str) -> list[dict[str, str]]:
         return self.tutor.history(conversation_id)
