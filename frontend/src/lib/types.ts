@@ -129,6 +129,7 @@ export interface QuizListItem {
 
 export interface StudentListItem {
   student_id: string;
+  name: string;
   quizzes: number;
   completed: number;
   last_active: string | null;

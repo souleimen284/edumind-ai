@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageLink } from "../components/PageViewer";
 import { ProgressOverview } from "../components/ProgressOverview";
+import { StudentPicker, useStudents } from "../components/StudentPicker";
 import { StudyLesson } from "../components/StudyLesson";
 import { Badge, Button, Card, Empty, ErrorBanner, Spinner, field } from "../components/ui";
 import { api } from "../lib/api";
@@ -37,7 +38,8 @@ function TopicRow({ topic }: { topic: TopicSummary }) {
 export function DashboardPage({ onStartQuiz, onAskTutor }: {
   onStartQuiz: (quizId: string) => void; onAskTutor: (courseId: string, question: string) => void;
 }) {
-  const { settings, updateSettings } = useApp();
+  const { settings } = useApp();
+  const students = useStudents();
   const [subject, setSubject] = useState(settings.courseId); // "" = all courses
   const [courses, setCourses] = useState<string[]>([]);
   useEffect(() => {
@@ -54,6 +56,8 @@ export function DashboardPage({ onStartQuiz, onAskTutor }: {
   const [startError, setStartError] = useState<unknown>(null);
 
   const student = settings.studentId.trim();
+  const [shownFor, setShownFor] = useState(student);
+  if (shownFor !== student) { setShownFor(student); setProfile(null); setRecommendations(null); setStudying(null); setStartError(null); }
   const latest = useRef(0); // a slow answer for the previous student or subject must not replace the new one
   const load = useCallback(async () => {
     const request = ++latest.current;
@@ -90,9 +94,7 @@ export function DashboardPage({ onStartQuiz, onAskTutor }: {
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4">
       <Card className="flex flex-wrap items-end gap-3">
-        <label className="text-sm">Student id
-          <input className={`${field} w-48`} value={settings.studentId} onChange={(e) => updateSettings({ studentId: e.target.value })} />
-        </label>
+        <StudentPicker {...students} disabled={starting !== null} />
         <label className="text-sm">Subject
           <select className={field} value={subject} onChange={(e) => setSubject(e.target.value)}>
             <option value="">All courses</option>

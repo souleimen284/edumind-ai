@@ -92,7 +92,7 @@ def test_each_student_has_their_own_history_with_scores(app):
     take(http, MCQ_OPTIONS[1], "sara")
     take(http, None, "sara", submit=False)
     students = http.get("/students").json()
-    assert [(s["student_id"], s["quizzes"], s["completed"]) for s in students] == [("sara", 2, 1), ("amine", 1, 1)]
+    assert [(s["student_id"], s["name"], s["quizzes"], s["completed"]) for s in students] == [("amine", "amine", 1, 1), ("sara", "sara", 2, 1)]
     listed = http.get("/quizzes", params={"student_id": "sara"}).json()
     assert [(q["status"], q["percentage"], q["correct"], q["questions"]) for q in listed] == [("pending", None, None, 1), ("completed", 0.0, 0, 1)]
     assert listed[1]["completed_at"].endswith("Z") and listed[0]["completed_at"] is None
@@ -115,3 +115,34 @@ def test_an_open_quiz_never_gives_its_answers(app):
 
 def test_no_students_yet(app):
     assert app[0].get("/students").json() == []
+
+
+# -- students ---------------------------------------------------------------------------------------------------
+def add(http, name):
+    return http.post("/students", json={"name": name})
+
+
+def test_a_student_is_added_by_name_and_found_again(app):
+    http, _ = app
+    created = add(http, "  Amine   Ben Salah ")
+    assert created.status_code == 201 and created.json()["student_id"] == "amine-ben-salah"
+    take(http, MCQ_OPTIONS[0], "amine-ben-salah")
+    [student] = http.get("/students").json()
+    assert (student["name"], student["completed"]) == ("Amine Ben Salah", 1)
+
+
+def test_the_same_name_twice_is_refused_but_close_names_get_their_own_id(app):
+    http, _ = app
+    add(http, "Élève Un")
+    assert add(http, "élève  un").status_code == 409
+    assert add(http, "Eleve-Un").json()["student_id"] == "eleve-un-2"
+    take(http, None, "smoke", submit=False)  # created before names existed
+    assert add(http, "Smoke").status_code == 409
+
+
+def test_names_in_arabic_work_and_empty_ones_do_not(app):
+    http, _ = app
+    created = add(http, "سليمان").json()
+    assert created["name"] == "سليمان" and created["student_id"].startswith("student-")
+    assert add(http, "   ").status_code == 422 and add(http, "x" * 81).status_code == 422
+    assert len(http.get("/students").json()) == 1

@@ -163,6 +163,10 @@ class MistakeRetryRequest(BaseModel):
     answer: str = Field(min_length=1, max_length=4000)
 
 
+class StudentCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
 class StudyRequest(BaseModel):
     course_id: str = Field(min_length=1)
     topic: str = Field(min_length=1, max_length=300)

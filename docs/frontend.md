@@ -30,7 +30,8 @@ browser ── /api/* ──> Vite dev/preview proxy ──> FastAPI (src/edumin
 | `DELETE /conversations/{id}` | delete a conversation |
 | `POST /quizzes/generate`, `GET /quizzes/{id}`, `POST /quizzes/{id}/submit`, `GET /quizzes/{id}/results`, `GET /quizzes` | the whole quiz flow; grading is done by the backend |
 | `GET /students/{id}/profile`, `GET /students/{id}/recommendations` | Learning dashboard |
-| `GET /students` | students with at least one quiz, for the history selector. There is no login: anyone using the app can see every student |
+| `GET /students` | every student with their name and quiz counts, for the student picker (Learning, Quiz Center, Mistakes). There is no login: anyone using the app can see every student |
+| `POST /students` | add a student (`{"name"}`, 1–80 characters); the id is made from the name. 409 when the name is already in the list |
 | `POST /students/{id}/study` | lesson on a weak topic (`{"course_id", "topic"}`): key ideas, own mistakes corrected, example, memory cards. Saved in `study_lessons` until new answers arrive (`learning/study.py`) |
 | `GET /students/{id}/report?course_id=` | Learning page, progress over time: dated quiz results (UTC; the browser groups them by local day), fixed mistakes, and for one course its chapters with the ones to learn next |
 | `GET /courses` | list indexed courses (id, passages, files, pages) |

@@ -2,7 +2,8 @@
 
 from fastapi import APIRouter, HTTPException
 
-from edumind.learning.schemas import MistakeRetryRequest, QuizAnswerRequest, QuizGenerateRequest, QuizHintRequest, StudyRequest
+from edumind.learning.schemas import MistakeRetryRequest, QuizAnswerRequest, QuizGenerateRequest, QuizHintRequest, StudentCreateRequest, StudyRequest
+from edumind.learning.students import DuplicateStudentError
 
 
 def create_quiz_router(service, knowledge_base=None) -> APIRouter:
@@ -57,7 +58,16 @@ def create_quiz_router(service, knowledge_base=None) -> APIRouter:
 
     @router.get("/students")
     def list_students():
-        return service.list_students()
+        return service.students.list()
+
+    @router.post("/students", status_code=201)
+    def add_student(request: StudentCreateRequest):
+        try:
+            return service.students.add(request.name)
+        except DuplicateStudentError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
 
     @router.post("/students/{student_id}/study")
     def study_topic(student_id: str, request: StudyRequest):

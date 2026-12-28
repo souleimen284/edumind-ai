@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Markdown } from "../components/Markdown";
 import { PageLink } from "../components/PageViewer";
+import { StudentPicker, useStudents } from "../components/StudentPicker";
 import { Badge, Button, Card, Empty, ErrorBanner, Spinner, field } from "../components/ui";
 import { api } from "../lib/api";
 import type { Mistake, MistakeNotebook, RetryResult } from "../lib/types";
@@ -105,18 +106,26 @@ function MistakeCard({ mistake, studentId, onRetried }: { mistake: Mistake; stud
 
 export function MistakesPage() {
   const { settings } = useApp();
+  const students = useStudents();
   const studentId = settings.studentId.trim();
   const [notebook, setNotebook] = useState<MistakeNotebook | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [topic, setTopic] = useState("");
 
+  const [shownFor, setShownFor] = useState(studentId);
+  if (shownFor !== studentId) { setShownFor(studentId); setNotebook(null); setTopic(""); setError(null); }
+  const latest = useRef(0);
+
   const refresh = useCallback(async () => {
+    const request = ++latest.current;
     if (!studentId) return;
     try {
-      setNotebook(await api.mistakes(studentId));
+      const loaded = await api.mistakes(studentId);
+      if (request !== latest.current) return; // another student was chosen meanwhile
+      setNotebook(loaded);
       setError(null);
     } catch (e) {
-      setError(e);
+      if (request === latest.current) setError(e);
     }
   }, [studentId]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -140,6 +149,7 @@ export function MistakesPage() {
             {notebook ? `${notebook.to_review} to review · ${notebook.fixed} fixed` : "Questions you got wrong in quizzes."}
           </p>
         </div>
+        <StudentPicker {...students} />
         {topics.length > 1 && (
           <label className="text-sm text-slate-600">Topic
             <select className={field} value={topic} onChange={(event) => setTopic(event.target.value)}>
@@ -150,7 +160,7 @@ export function MistakesPage() {
         )}
       </div>
       <ErrorBanner error={error} onRetry={() => void refresh()} />
-      {!studentId && <Empty title="No student id">Set your student id in the Quiz Center first.</Empty>}
+      {!studentId && <Empty title="No student chosen">Choose a student to see their mistakes.</Empty>}
       {studentId && !notebook && !error && <Spinner label="Loading your mistakes…" />}
       {notebook && notebook.mistakes.length === 0 && (
         <Empty title="No mistakes yet">Questions you get wrong in a quiz are saved here so you can try them again.</Empty>

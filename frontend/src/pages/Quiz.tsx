@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Markdown } from "../components/Markdown";
 import { PageLink } from "../components/PageViewer";
+import { StudentPicker, useStudents } from "../components/StudentPicker";
 import { Badge, Button, Card, Empty, ErrorBanner, Spinner, field } from "../components/ui";
 import { api } from "../lib/api";
-import type { Difficulty, GenerateQuizRequest, Quiz, QuizListItem, QuizQuestion, QuizResult, QuestionType, StudentListItem } from "../lib/types";
+import type { Difficulty, GenerateQuizRequest, Quiz, QuizListItem, QuizQuestion, QuizResult, QuestionType } from "../lib/types";
 import { useApp } from "../state/AppState";
 
 const TYPE_LABELS: Record<QuestionType, string> = { mcq: "Multiple choice", true_false: "True / False", short_answer: "Short answer" };
@@ -128,29 +129,37 @@ export function QuizPage({ openId, onOpened }: { openId?: string | null; onOpene
   const [error, setError] = useState<unknown>(null);
   const [lastRequest, setLastRequest] = useState<(() => Promise<void>) | null>(null);
   const [list, setList] = useState<QuizListItem[] | null>(null);
-  /** Whose history is shown. A quiz is always opened, answered and graded as its own student. */
-  const [viewed, setViewed] = useState(settings.studentId.trim());
-  const [students, setStudents] = useState<StudentListItem[]>([]);
-  const [owner, setOwner] = useState(settings.studentId.trim());
+  const students = useStudents();
+  const [courses, setCourses] = useState<string[]>([]);
+  useEffect(() => { api.listCourses().then((loaded) => setCourses(loaded.courses.map((course) => course.course_id)), () => undefined); }, []);
+  const student = settings.studentId.trim();
+  /** The open quiz is always answered and graded as the student it belongs to. */
+  const [owner, setOwner] = useState(student);
+  if (quiz && owner !== student && busy === null) { setQuiz(null); setResult(null); setAnswers({}); setError(null); } // another student was chosen
   const [listError, setListError] = useState<unknown>(null);
 
+  const [listedFor, setListedFor] = useState(student);
+  if (listedFor !== student) { setListedFor(student); setList(null); setListError(null); }
+  const latest = useRef(0);
   const refreshList = useCallback(async () => {
-    if (!viewed) return;
+    const request = ++latest.current;
+    if (!student) return;
     try {
-      setList(await api.listQuizzes(viewed));
+      const loaded = await api.listQuizzes(student);
+      if (request !== latest.current) return; // another student was chosen meanwhile
+      setList(loaded);
       setListError(null);
     } catch (e) {
-      setListError(e);
+      if (request === latest.current) { setList(null); setListError(e); }
     }
-    api.students().then(setStudents, () => undefined); // without the list, the current student is still usable
-  }, [viewed]);
+  }, [student]);
   // Load the quiz list on mount and when another student is chosen.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void refreshList(); }, [refreshList]);
 
   const generate = async () => {
     const body: GenerateQuizRequest = {
-      student_id: settings.studentId.trim(), course_id: settings.courseId.trim(),
+      student_id: student, course_id: settings.courseId.trim(),
       question_count: form.count, question_types: form.types,
       ...(form.topic.trim() ? { topic: form.topic.trim() } : {}),
       ...(form.difficulty !== "auto" ? { difficulty: form.difficulty } : {}),
@@ -160,8 +169,8 @@ export function QuizPage({ openId, onOpened }: { openId?: string | null; onOpene
       try {
         setQuiz(await api.generateQuiz(body));
         setOwner(body.student_id);
-        if (viewed === body.student_id) void refreshList();
-        else { setList(null); setViewed(body.student_id); }
+        void refreshList();
+        students.reload();
       } catch (e) {
         setError(e);
       } finally {
@@ -190,7 +199,7 @@ export function QuizPage({ openId, onOpened }: { openId?: string | null; onOpene
     await attempt();
   };
 
-  const open = async (id: string, student: string) => {
+  const open = async (id: string) => {
     setBusy("open"); setError(null); setResult(null); setAnswers({});
     try {
       const loaded = await api.getQuiz(id, student);
@@ -210,7 +219,7 @@ export function QuizPage({ openId, onOpened }: { openId?: string | null; onOpene
     if (openId) {
       // Opening a quiz requested from another tab (e.g. a recommendation).
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      void open(openId, settings.studentId.trim()).then(() => onOpened?.());
+      void open(openId).then(() => onOpened?.());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openId]);
@@ -223,7 +232,7 @@ export function QuizPage({ openId, onOpened }: { openId?: string | null; onOpene
   const evaluations = new Map(result?.evaluations.map((item) => [item.question_id, item]));
   const completed = quiz?.status === "completed";
   const allAnswered = quiz ? quiz.questions.every((question) => (answers[question.id] ?? "").trim() !== "") : false;
-  const canGenerate = busy === null && form.types.length > 0 && settings.studentId.trim() !== "" && settings.courseId.trim() !== "";
+  const canGenerate = busy === null && form.types.length > 0 && student !== "" && settings.courseId.trim() !== "";
 
   return (
     <div className="mx-auto grid max-w-5xl gap-5 p-4 lg:grid-cols-[18rem_1fr]">
@@ -231,12 +240,11 @@ export function QuizPage({ openId, onOpened }: { openId?: string | null; onOpene
         <Card>
           <h2 className="mb-3 font-semibold">Generate a quiz</h2>
           <div className="space-y-3 text-sm">
-            <label className="block">Student id
-              <input list="known-students" className={field} value={settings.studentId} onChange={(e) => updateSettings({ studentId: e.target.value })} />
-            </label>
-            <datalist id="known-students">{students.map((item) => <option key={item.student_id} value={item.student_id} />)}</datalist>
-            <label className="block">Course id
-              <input className={field} value={settings.courseId} onChange={(e) => updateSettings({ courseId: e.target.value.trim() })} />
+            <StudentPicker {...students} disabled={busy !== null} />
+            <label className="block">Subject
+              <select className={field} value={settings.courseId} onChange={(e) => updateSettings({ courseId: e.target.value })}>
+                {[...new Set([settings.courseId, ...courses])].sort().map((course) => <option key={course} value={course}>{course}</option>)}
+              </select>
             </label>
             <label className="block">Topic <span className="text-slate-400">(optional)</span>
               <input className={field} placeholder="ex. dérivée seconde" value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} />
@@ -266,23 +274,15 @@ export function QuizPage({ openId, onOpened }: { openId?: string | null; onOpene
         </Card>
         <Card>
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="font-semibold">Quiz history</h2>
+            <h2 className="min-w-0 truncate font-semibold">Quizzes of {students.nameOf(student)}</h2>
             <Button variant="ghost" onClick={() => void refreshList()}>Refresh</Button>
           </div>
-          <label className="mb-3 block text-sm">Student
-            <select className={field} value={viewed} onChange={(e) => { setList(null); setViewed(e.target.value); }}>
-              {[...new Set([viewed, settings.studentId.trim(), ...students.map((item) => item.student_id)])].filter(Boolean).sort().map((id) => {
-                const known = students.find((item) => item.student_id === id);
-                return <option key={id} value={id}>{known ? `${id} (${known.quizzes})` : id}</option>;
-              })}
-            </select>
-          </label>
           <ErrorBanner error={listError} />
           {list && list.length === 0 && <p className="text-sm text-slate-500">No quizzes yet for this student.</p>}
           <ul className="space-y-1.5">
             {list?.map((item) => (
               <li key={item.id}>
-                <button className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-sm hover:border-brand-500" aria-current={quiz?.id === item.id ? "true" : undefined} onClick={() => void open(item.id, viewed)}>
+                <button className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-sm hover:border-brand-500" aria-current={quiz?.id === item.id ? "true" : undefined} onClick={() => void open(item.id)}>
                   <span className="flex items-baseline justify-between gap-2">
                     <span className="truncate font-medium">{item.title}</span>
                     {item.percentage != null && <span className="font-semibold tabular-nums">{Math.round(item.percentage)}%</span>}
@@ -311,7 +311,7 @@ export function QuizPage({ openId, onOpened }: { openId?: string | null; onOpene
                 <h2 className="text-lg font-semibold">{quiz.title}</h2>
                 <Badge tone={completed ? "green" : "amber"}>{completed ? "Completed" : "In progress"}</Badge>
                 <Badge>{quiz.difficulty}</Badge>
-                <Badge tone="slate">Student: {owner}</Badge>
+                <Badge tone="slate">Student: {students.nameOf(owner)}</Badge>
               </div>
               {quiz.difficulty_reason && <p className="mt-1 text-sm text-slate-600">{quiz.adaptive_difficulty ? "Difficulty chosen automatically: " : ""}{quiz.difficulty_reason}</p>}
               {quiz.math_validation ? (

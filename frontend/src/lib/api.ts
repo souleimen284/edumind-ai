@@ -178,8 +178,8 @@ export const api = {
     request<RetryResult>("POST", `/students/${encodeURIComponent(studentId)}/mistakes/${encodeURIComponent(questionId)}/retry`, {
       body: { answer }, timeoutMs: LLM,
     }),
-  /** Students who have at least one quiz. */
   students: () => request<StudentListItem[]>("GET", "/students"),
+  addStudent: (name: string) => request<StudentListItem>("POST", "/students", { body: { name } }),
   /** A lesson on a weak topic. The first call may ask the language model; then it is saved. */
   study: (studentId: string, courseId: string, topic: string) =>
     request<StudyLesson>("POST", `/students/${encodeURIComponent(studentId)}/study`, { body: { course_id: courseId, topic }, timeoutMs: LLM }),

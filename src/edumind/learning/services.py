@@ -6,7 +6,7 @@ import re
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from edumind.math.compare import compare_answers
 from edumind.rag.jsonutil import loads_lenient, repair_latex
@@ -29,6 +29,7 @@ from .profile import ProfileService
 from .recommendations import RecommendationService
 from .report import ReportService, _utc
 from .schemas import GeneratedQuiz, QuizGenerateRequest, ShortAnswerGrade, describe_quiz_error
+from .students import StudentService
 from .study import StudyService
 from .topics import normalize_text, normalize_topic, normalize_true_false
 
@@ -93,6 +94,7 @@ class QuizService:
         self.mistakes = MistakeService(session_factory, self._evaluate)
         self.hints = HintService(session_factory, llm)
         self.reports = ReportService(session_factory, self.profiles)
+        self.students = StudentService(session_factory)
         self.study = StudyService(session_factory, retriever, llm)
 
     def _ensure_student(self, session, student_id: str) -> None:
@@ -399,13 +401,3 @@ class QuizService:
         possible = sum(answer.max_score for answer in answers)
         return {"correct": sum(bool(answer.is_correct) for answer in answers) if answers else None,
                 "percentage": round(sum(answer.score for answer in answers) / possible * 100, 1) if possible else None}
-
-    def list_students(self) -> list[dict]:
-        """Students who have at least one quiz, the most recently active first."""
-        with self.session_factory() as session:
-            last = func.max(func.coalesce(Quiz.completed_at, Quiz.created_at))
-            rows = session.execute(
-                select(Quiz.student_id, func.count(Quiz.id), func.count(Quiz.completed_at), last)
-                .group_by(Quiz.student_id).order_by(last.desc(), Quiz.student_id)
-            ).all()
-        return [{"student_id": student, "quizzes": total, "completed": done, "last_active": _utc(when)} for student, total, done, when in rows]

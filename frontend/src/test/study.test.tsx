@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
@@ -113,7 +113,7 @@ describe("quiz history by student", () => {
     const user = userEvent.setup();
     const item = (id: string, title: string, percentage: number) => ({ id, title, course_id: "math", status: "completed", created_at: "2026-12-28T10:00:00Z", completed_at: "2026-12-28T10:05:00Z", questions: 1, correct: percentage ? 1 : 0, percentage });
     mockFetch([
-      { method: "GET", match: /\/students$/, body: [{ student_id: "sara", quizzes: 1, completed: 1, last_active: null }, { student_id: "student-1", quizzes: 1, completed: 1, last_active: null }] },
+      { method: "GET", match: /\/students$/, body: [{ student_id: "sara", name: "Sara Trabelsi", quizzes: 1, completed: 1, last_active: null }, { student_id: "student-1", name: "student-1", quizzes: 1, completed: 1, last_active: null }] },
       { method: "GET", match: /\/quizzes\?student_id=student-1/, body: [item("q1", "Quiz à moi", 100)] },
       { method: "GET", match: /\/quizzes\?student_id=sara/, body: [item("q2", "Quiz de Sara", 0)] },
       { method: "GET", match: /\/quizzes\/q2\/results\?student_id=sara/, body: { quiz_id: "q2", total_score: 0, max_score: 10, percentage: 0, evaluations: [{ question_id: "a", submitted_answer: "Un", correct_answer: "Deux", explanation: "Car 1 + 1.", score: 0, max_score: 10, is_correct: false, feedback: "Non.", missing_concepts: [] }] } },
@@ -121,15 +121,64 @@ describe("quiz history by student", () => {
     ]);
     render(<App />);
     expect(await screen.findByRole("button", { name: /Quiz à moi/ })).toHaveTextContent("100%");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Student" }), "sara");
+    await user.click(screen.getByRole("button", { name: "Student student-1" }));
+    await user.type(screen.getByRole("textbox", { name: "Search a student" }), "trabel{Enter}");
     expect(screen.queryByText("Quiz à moi")).toBeNull();
     await user.click(await screen.findByRole("button", { name: /Quiz de Sara.*0 of 1 right/ }));
-    expect(await screen.findByText("Student: sara")).toBeInTheDocument();
+    expect(await screen.findByText("Student: Sara Trabelsi")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Un" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Un" })).toBeDisabled();
     const answer = screen.getByText("Correct answer").parentElement!;
     expect(within(answer).getByText("Deux")).toBeInTheDocument();
     expect(within(answer).getByText("Car 1 + 1.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /hint|Submit/i })).toBeNull();
+  });
+});
+
+describe("adding a student", () => {
+  const amine = { student_id: "amine", name: "Amine", quizzes: 2, completed: 2, last_active: null };
+  const empty = { method: "GET" as const, match: /\/mistakes$/, body: { total: 0, open: 0, fixed: 0, mistakes: [] } };
+
+  it("offers the searched name when nobody has it, then selects the new student", async () => {
+    window.history.replaceState(null, "", "/#dashboard");
+    const user = userEvent.setup();
+    const list = [amine];
+    const { calls } = mockFetch([
+      { method: "POST", match: /\/students$/, handler: async () => {
+        const added = { student_id: "eleonore", name: "Éléonore", quizzes: 0, completed: 0, last_active: null };
+        list.push(added);
+        return { status: 201, body: added };
+      } },
+      { method: "GET", match: /\/students$/, handler: async () => ({ body: [...list] }) },
+      ...learning.slice(0, 2), empty,
+    ]);
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /^Student / }));
+    expect(await screen.findByRole("button", { name: /^Amine/ })).toHaveTextContent("2 finished quizzes");
+    await user.type(screen.getByRole("textbox", { name: "Search a student" }), "Éléonore");
+    await user.click(screen.getByRole("button", { name: "Add a student" }));
+    expect(screen.getByLabelText("Name of the new student")).toHaveValue("Éléonore");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByRole("button", { name: "Student Éléonore" })).toBeInTheDocument();
+    expect(calls.find((call) => call.method === "POST")?.body).toEqual({ name: "Éléonore" });
+    await waitFor(() => expect(calls.some((call) => call.url.includes("/students/eleonore/profile"))).toBe(true));
+  });
+
+  it("keeps the form open with the reason when the name is taken, and Escape closes it", async () => {
+    window.history.replaceState(null, "", "/#quiz");
+    const user = userEvent.setup();
+    mockFetch([
+      { method: "POST", match: /\/students$/, status: 409, body: { detail: "Amine is already in the list." } },
+      { method: "GET", match: /\/students$/, body: [amine] },
+      { method: "GET", match: /\/quizzes\?student_id/, body: [] },
+    ]);
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /^Student / }));
+    await user.click(screen.getByRole("button", { name: "Add a student" }));
+    await user.type(screen.getByLabelText("Name of the new student"), "Amine");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText(/already in the list/)).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
