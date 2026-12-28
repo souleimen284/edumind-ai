@@ -50,14 +50,14 @@ def _unreliable(page=97):
 
 
 def test_no_formula_warning_when_the_course_does_not_cover_the_question():
-    report = math_guard.check_answer("Le cours ne traite pas ce sujet.", [], [_unreliable()], insufficient_context=True)
+    report = math_guard.check_answer("Le cours ne traite pas ce sujet.", [], [_unreliable()])
     assert math_guard.notes(report) == "" and report.action != "warn"
 
 
-def test_formula_warning_is_kept_for_answers_and_for_pages_that_are_cited():
-    answered = math_guard.check_answer("La suite est croissante.", [], [_unreliable()])
-    cited = math_guard.check_answer("Partiel (p. 97).", [97], [_unreliable()], insufficient_context=True)
-    assert "97" in math_guard.notes(answered) and "97" in math_guard.notes(cited)
+def test_formula_warning_is_kept_for_the_pages_the_answer_relies_on():
+    for answer, cited in (("La suite est croissante.", [97]), ("La suite est croissante (p. 97).", [])):
+        assert "97" in math_guard.notes(math_guard.check_answer(answer, cited, [_unreliable(), _unreliable(12)]))
+        assert "12" not in math_guard.notes(math_guard.check_answer(answer, cited, [_unreliable(), _unreliable(12)]))
 
 
 @pytest.mark.parametrize("text", ["Résoudre dans C l'équation z² - 2z + 5 = 0", "z² - 2z + 5 = 0", "Soit $f(x)=x^3$, dérivée ?",

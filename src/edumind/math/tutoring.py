@@ -143,7 +143,6 @@ def extract_formulas(answer: str) -> list[str]:
 
 def check_math_answer(
     answer: str, cited_pages: list[int], results: list[RetrievalResult], question: str = "",
-    insufficient_context: bool = False,
 ) -> MathChecks:
     retrieved = {result.page_number for result in results}
     checks = MathChecks()
@@ -160,8 +159,8 @@ def check_math_answer(
         # Only statements can be wrong: naming a point or a function ("$(C_f)$") is not a claim.
         if _RELATION.search(formula) and _squash(formula) not in haystack
     ]
-    # A reply that only says "the course does not cover this" relies on no page, so it gets no page warning.
-    relied = set(cited_pages) or (set() if insufficient_context else retrieved)
+    # An answer that cites no page relies on none: listing every page that was consulted would only be noise.
+    relied = set(cited_pages) | {int(m.group(1)) for m in re.finditer(r"\b(?:p\.|pp\.|page)\s*(\d{1,4})", answer, re.I)}
     checks.unreliable_pages = sorted({
         result.page_number for result in results
         if result.page_number in relied and evidence_warning(result)

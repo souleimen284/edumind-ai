@@ -46,6 +46,20 @@ describe("choosing a course in the tutor", () => {
   });
 });
 
+describe("sources of an answer", () => {
+  it("shows the three most relevant passages first, and the rest on request", async () => {
+    const user = userEvent.setup();
+    const sources = [44, 43, 47, 51, 60].map((page_number) => ({ filename: FILE, page_number, relevant_excerpt: "x" }));
+    mockFetch([created, { method: "POST", match: /messages$/, body: { ...reply("Réponse.").body, sources } }]);
+    render(<App />);
+    await user.type(screen.getByLabelText("Your question"), "Question{Enter}");
+    await screen.findByText("Réponse.");
+    expect(screen.getAllByRole("button", { name: /^Open page/ })).toHaveLength(3);
+    await user.click(screen.getByRole("button", { name: "Show 2 more passages" }));
+    expect(screen.getAllByRole("button", { name: /^Open page/ })).toHaveLength(5);
+  });
+});
+
 describe("quiz hints", () => {
   const quiz = (extra = {}) => ({
     id: "q1", title: "Quiz", course_id: "math", topic: null, difficulty: "easy", status: "pending",

@@ -42,7 +42,7 @@ function SuggestedQuestions({ courseId, onAsk }: { courseId: string; onAsk: (que
 
 const NOTE_TEXT: Record<string, string> = {
   invalid_citation: "Some page references in this answer could not be matched to the course pages that were retrieved.",
-  missing_citation: "This answer does not cite a course page.",
+  missing_citation: "This answer does not come from a page of your course. Check it with the book or your teacher.",
   unverified_math: "Some formulas come from pages that were not extracted reliably, or could not be checked against the course text. Verify them in the textbook.",
   formula_not_in_context: "Some formulas in this answer do not appear in the retrieved course text. Verify them in the textbook.",
   embedded_instructions: "Some retrieved text looked like instructions and was ignored.",
@@ -80,6 +80,12 @@ export function GuardrailNotice({ guardrail }: { guardrail?: GuardrailInfo | nul
   );
 }
 
+/** The notes under the answer already explain formula problems in detail: keep only what they do not say. */
+function withoutFormulaWarning(guardrail?: GuardrailInfo | null): GuardrailInfo | null | undefined {
+  if (guardrail?.status !== "warning") return guardrail;
+  return guardrail.notes.includes("missing_citation") ? { ...guardrail, category: null, notes: ["missing_citation"] } : null;
+}
+
 function AssistantMessage({ message, courseId }: { message: ChatMessage; courseId: string }) {
   const { body, notes } = splitAnswerNotes(message.content);
   return (
@@ -93,8 +99,7 @@ function AssistantMessage({ message, courseId }: { message: ChatMessage; courseI
           </Badge>
         )}
       </div>
-      {/* The notes under the answer say the same thing in detail: show one warning, not two. */}
-      {!(notes.length > 0 && message.guardrail?.status === "warning") && <GuardrailNotice guardrail={message.guardrail} />}
+      <GuardrailNotice guardrail={notes.length > 0 ? withoutFormulaWarning(message.guardrail) : message.guardrail} />
       {message.insufficientContext && (
         <div role="note" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
           <p className="font-medium">Insufficient course context</p>
@@ -128,7 +133,9 @@ export function TutorPage() {
   const app = useApp();
   const [draft, setDraft] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
+  const lastQuestion = useRef<HTMLDivElement>(null);
   const hasMessages = app.messages.length > 0;
+  const lastQuestionId = app.messages.findLast((message) => message.role === "user")?.id;
   const courseId = app.active?.courseId ?? app.settings.courseId;
   const [courses, setCourses] = useState<string[]>([]);
   useEffect(() => {
@@ -146,7 +153,9 @@ export function TutorPage() {
   };
 
   useEffect(() => {
-    bottom.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
+    // While waiting, show the end; once answered, show the answer from its beginning, not its last source.
+    if (app.sending) bottom.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
+    else lastQuestion.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
   }, [app.messages.length, app.sending]);
 
   const submit = async (text = draft) => {
@@ -195,7 +204,7 @@ export function TutorPage() {
           )}
           {app.messages.map((message) =>
             message.role === "user" ? (
-              <div key={message.id} className="flex flex-col items-end gap-1">
+              <div key={message.id} ref={message.id === lastQuestionId ? lastQuestion : undefined} className="flex flex-col items-end gap-1">
                 <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-brand-600 px-4 py-2.5 text-sm text-white">
                   {message.content}
                 </div>

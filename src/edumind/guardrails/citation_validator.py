@@ -23,7 +23,8 @@ class CitationReport(GuardResult):
             parts.append("These cited pages were not among the retrieved pages: "
                          + ", ".join(map(str, self.invalid_pages)) + ". Remove them.")
         if self.missing:
-            parts.append("The answer cites no course page.")
+            parts.append("The answer cites no course page. If it uses a result of the course, cite its page; if it rests on general "
+                         "knowledge, keep it, cite nothing and say in one sentence that this rule was not found in the course pages consulted.")
         parts.append("Cite only these pages: " + ", ".join(map(str, allowed))
                      + ' (for example "(p. N)") and put the used pages in cited_pages. Do not invent pages.')
         return " ".join(parts)
